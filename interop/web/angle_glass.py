@@ -65,7 +65,12 @@ def value(sock, back=0.0):
     if n.type == "CLAMP":
         return np.clip(*(value(n.inputs[k], back) for k in ("Value", "Min", "Max")))
     if n.type == "VALTORGB":
-        return np.array([sum(n.color_ramp.evaluate(float(x))[:3]) / 3 for x in value(n.inputs[0], back)])
+        colors = np.array([n.color_ramp.evaluate(float(x)) for x in value(n.inputs[0], back)])
+        if out.name == "Alpha":
+            return colors[:, 3]
+        if np.max(np.ptp(colors[:, :3], axis=1)) > 1e-5:
+            raise Unknown("coloured ramp")
+        return colors[:, 0]
     if n.type == "MATH" and n.operation in MATH:
         a, b, c = (value(i, back) if i.enabled or i.links else np.zeros(len(COS)) for i in n.inputs[:3])
         y = MATH[n.operation](a, b, c)
@@ -120,6 +125,18 @@ def shader(sock):
     return shader(n.inputs[0]) if n and n.type == "REROUTE" else n
 
 
+def opaque_branch(node):
+    """One angle controls the whole surface only when the reflective side covers it fully."""
+    if node is None:
+        return False
+    if node.type == "BSDF_PRINCIPLED":
+        alpha = node.inputs["Alpha"]
+        return not alpha.links and alpha.default_value == 1.0
+    if node.type == "ADD_SHADER":
+        return all(opaque_branch(shader(i)) for i in node.inputs)
+    return node.type in {"BSDF_GLOSSY", "BSDF_ANISOTROPIC", "EMISSION"}
+
+
 def curve(mat):
     """The entry of `facing` for a material, or None."""
     out = mat.node_tree and mat.node_tree.get_output_node("CYCLES")
@@ -147,6 +164,8 @@ def curve(mat):
                         todo.append(a)
                     elif link.name == "Is Camera Ray":
                         todo.append(b)
+                continue
+            if not opaque_branch((a, b)[clear.index(False)]):
                 continue
             opaque, glow, flip = n.inputs[0], n.inputs[1 + clear.index(False)], clear[1]
         try:

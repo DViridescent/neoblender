@@ -108,4 +108,19 @@ nt.links.new(surface.links[0].from_socket, outer.inputs[1])
 nt.links.new(nt.nodes.new("ShaderNodeBsdfDiffuse").outputs[0], outer.inputs[2])
 nt.links.new(outer.outputs[0], surface)
 assert curve(m) is None
+# The ramp's alpha is constant, even when its RGB changes with angle.
+def ramp_alpha(nodes, links):
+    ramp = nodes.new("ShaderNodeValToRGB")
+    links.new(layer("Facing", 0.5)(nodes, links), ramp.inputs[0])
+    return ramp.outputs["Alpha"]
+
+
+assert curve(glass(ramp_alpha)) is None
+m = glass(layer("Facing", 0.5))
+nt = m.node_tree
+mix = next(n for n in nt.nodes if n.type == "MIX_SHADER")
+paint = nt.nodes.new("ShaderNodeBsdfPrincipled")
+paint.inputs["Alpha"].default_value = 0.2
+nt.links.new(paint.outputs[0], mix.inputs[2])
+assert curve(m) is None
 print("facing ok")

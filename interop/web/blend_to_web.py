@@ -649,7 +649,7 @@ def turn_to_viewer(objs, samples=12):
 
     clear_mat = {n: see_through(m) for n, m in mats.items()}
     both = {n for n, m in mats.items() if m.use_nodes and m.node_tree and any(
-        x.bl_idname == "ShaderNodeNewGeometry" and x.outputs["Backfacing"].links for x in m.node_tree.nodes)}
+        x.bl_idname == "ShaderNodeNewGeometry" and x.outputs["Backfacing"].links for nt in trees(m) for x in nt.nodes)}
     rng = np.random.default_rng(1)
     verts, tris, base = [], [], 0
     pts, nrm, own, area, where = [], [], [], [], []
@@ -1532,10 +1532,13 @@ def const_fallback(v):
 lm_info = None
 bake_objs = [o for o in needs_atlas if any(s.material and s.material.name in bake_mats for s in o.material_slots)]
 lm_objs = [o for o in needs_atlas if o.name not in animated] if LIGHTMAP else []
+# Read the original graphs before modernize folds away their angle dependence.
+by_angle = {n: c for n in sorted(alpha_mats) if (c := facing_curve(mats[n]))}
 if sc.camera:
     for o in lm_objs:
         if faces_away(o, sc.camera.matrix_world.translation) and not any(
-                sl.material and sl.material.name in culled for sl in o.material_slots):
+                sl.material and (sl.material.name in culled or sl.material.name in by_angle or is_glass(sl.material))
+                for sl in o.material_slots):
             unmirror(o.data, Matrix(), -1)
             turned.add(o.name)
     if turned:
@@ -1935,8 +1938,6 @@ for k, objs in enumerate(pages):
 # Wet ground and other flat, smooth materials the viewer mirrors the scene in. Asked while the materials still are the
 # scene's: the baked ones read their roughness from a picture, and none passed.
 planar = [] if animated else planar_materials(sc, meshes)
-# Read the original graphs before modernize folds away their angle dependence.
-by_angle = {n: c for n in sorted(alpha_mats) if (c := facing_curve(mats[n]))}
 for n, curve in by_angle.items():
     if curve.pop("front", False):
         culled.add(n)
@@ -2073,8 +2074,8 @@ def baked_page_materials(k, maps, objs):
         if not count or not sum(map(len, uvs)):
             return None
         up = alpha[::-1]  # rows from v = 0
-        whole, how, mean = drawn_as(up, np.concatenate(uvs), np.concatenate(faces), count)
-        return {o: whole[c:c + len(slot)] & np.isin(slot, slots) for o, slot, slots, c in own}, how, mean
+        whole, how, _ = drawn_as(up, np.concatenate(uvs), np.concatenate(faces), count)
+        return {o: whole[c:c + len(slot)] & np.isin(slot, slots) for o, slot, slots, c in own}, how
 
     for name in names:
         old = mats[name]
@@ -2101,15 +2102,13 @@ def baked_page_materials(k, maps, objs):
             nt.links.new(tb.outputs["Alpha"], bsdf.inputs["Alpha"])
             nm.surface_render_method = "BLENDED"
         if drawn:
-            solid_faces[name], how, mean = drawn
+            solid_faces[name], how = drawn
             opacity = tb.outputs["Alpha"]
             if how == "MASK":
                 cut = nt.nodes.new("ShaderNodeMath")  # the exporter reads a rounded alpha as a cut-out at 0.5
                 cut.operation = "ROUND"
                 nt.links.new(opacity, cut.inputs[0])
                 opacity = cut.outputs[0]
-            elif how == "BLEND" and mean > 0.55 and not is_glass(old):
-                nm["nb_layers"] = 1  # leaves over leaves: the viewer lets them hide what is behind
             if how:
                 nt.links.new(opacity, bsdf.inputs["Alpha"])
                 nm.surface_render_method = "BLENDED"
@@ -2153,7 +2152,6 @@ def baked_page_materials(k, maps, objs):
         if drawn and how and any(f.any() for f in solid_faces[name].values()):
             solid[name] = whole = nm.copy()
             whole.name = nm.name + " solid"
-            whole.pop("nb_layers", None)
             whole.surface_render_method = "DITHERED"
             i = whole.node_tree.nodes["Principled BSDF"].inputs["Alpha"]
             whole.node_tree.links.remove(i.links[0])
@@ -2619,7 +2617,7 @@ kw = dict(filepath=glb, export_format="GLB", use_selection=True, export_apply=Tr
           # by them.
           export_vertex_color="NONE", export_all_vertex_colors=False,
           # Pages: each object carries its atlas page (`nb_page`) for the viewer's lightmap.
-          export_extras=len(pages) > 1 or any("nb_layers" in m for m in bpy.data.materials),
+          export_extras=len(pages) > 1,
           # Otherwise the exporter goes to frame 0 first: what is keyed left the place it was baked in (DOGWALK's trees).
           export_current_frame=not (ANIM and animated))
 if ANIM and animated:
