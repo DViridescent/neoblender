@@ -23,6 +23,7 @@ import bpy, bmesh, json, math, os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bake_checks import GpuErrors, Passes, emitting_ids  # noqa: E402
+from looks import head_on_tint, material_means  # noqa: E402
 from cutouts import drawn_as  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 from flat_styles import (CULL, Lit, Occlusion, Unlit, explicit_emission, for_eevee, reads_shader,  # noqa: E402
@@ -1686,6 +1687,9 @@ def bake_lightmap(proxy, tag, with_color, light=("DIRECT", "INDIRECT"), samples=
     return irr, full, normals
 
 
+LOOKS = ("Specular IOR Level", "Coat Weight", "Coat Roughness")
+
+
 def bake_maps(proxy, proxy_mats, with_mask, flat=None):
     """Base colour, roughness/metal, transparency, normal and emission of one page's baked materials."""
     if BAKE_DEVICE:
@@ -1716,7 +1720,9 @@ def bake_maps(proxy, proxy_mats, with_mask, flat=None):
             maps["base"] = bake_page("EMIT", "nb_base", proxy, MAT_SAMPLES)
         finally:
             sw.restore()
-        sw = EmitSwap(proxy_mats, ("Roughness", "Metallic"), (const_fallback(0.5), const_fallback(0.0)))
+        # Specular shares the third channel of the existing bake. Only driven
+        # coat inputs require a separate pass.
+        sw = EmitSwap(proxy_mats, ("Roughness", "Metallic", LOOKS[0]), [const_fallback(v) for v in (0.5, 0, 0.5)])
         try:
             rm = bake_page("EMIT", "nb_rm", proxy, MAT_SAMPLES)
         finally:
@@ -1733,7 +1739,13 @@ def bake_maps(proxy, proxy_mats, with_mask, flat=None):
             maps["alpha"] = np.ones(maps["base"].shape[:2], dtype=np.float32)
         maps["normal"] = bake_page("NORMAL", "nb_normal", proxy, MAT_SAMPLES, (0.5, 0.5, 1, 1))
         maps["emission"] = bake_page("EMIT", "nb_emission", proxy, MAT_SAMPLES)
-        if (maps["emission"][..., :3] > 0).any():
+        driven = {}
+        for m in proxy_mats:
+            pr = principled_of(m)
+            keys = [k for k in LOOKS if pr and k in pr.inputs and pr.inputs[k].links]
+            if keys:
+                driven[m.name] = keys
+        if driven or (maps["emission"][..., :3] > 0).any():
             sw = IdSwap(proxy_mats)
             # The scene's own clamp would cut the numbers (Classroom clamps direct light at 5.5).
             clamps = sc.cycles.sample_clamp_direct, sc.cycles.sample_clamp_indirect
@@ -1746,6 +1758,16 @@ def bake_maps(proxy, proxy_mats, with_mask, flat=None):
                 sw.restore()
             maps["ids"] = ids[..., 0].copy()
             maps["id_names"] = sw.names
+            if driven:
+                channels = [rm[..., 2]]
+                if any(k in keys for keys in driven.values() for k in LOOKS[1:]):
+                    sw = EmitSwap(proxy_mats, LOOKS[1:], [const_fallback(v) for v in (0.0, 0.03)])
+                    try:
+                        coat = bake_page("EMIT", "nb_coat", proxy, MAT_SAMPLES)
+                    finally:
+                        sw.restore()
+                    channels.extend([coat[..., 0], coat[..., 1]])
+                maps["looks"] = material_means(channels, maps["ids"], maps["id_names"], driven, LOOKS)
         if with_mask:
             sw = MaskSwap(proxy_mats, {m.name: diffuse_share(m) for m in proxy_mats if m.name in sss_mats})
             try:
@@ -2093,10 +2115,23 @@ def baked_page_materials(k, maps, objs):
             nt.links.new(te.outputs["Color"], bsdf.inputs["Emission Color"])
             bsdf.inputs["Emission Strength"].default_value = emax
         if p is not None:
+            means = maps.get("looks", {}).get(name, {})
             for kk in ("IOR", "Transmission Weight", "Coat Weight", "Coat Roughness", "Anisotropic",
                        "Anisotropic Rotation"):
-                if kk in p.inputs and kk in bsdf.inputs and not p.inputs[kk].links:
-                    bsdf.inputs[kk].default_value = p.inputs[kk].default_value
+                if kk in p.inputs and kk in bsdf.inputs:
+                    if not p.inputs[kk].links:
+                        bsdf.inputs[kk].default_value = p.inputs[kk].default_value
+                    elif kk in means:
+                        bsdf.inputs[kk].default_value = means[kk]
+            level = p.inputs.get("Specular IOR Level")
+            if level is not None:
+                tint = p.inputs.get("Specular Tint")
+                tint = (1, 1, 1) if tint is None or tint.links else tuple(tint.default_value)[:3]
+                f0 = head_on_tint(means.get("Specular IOR Level", 0.5) if level.links else level.default_value, tint)
+                if f0:
+                    bsdf.inputs["Specular Tint"].default_value = (*f0, 1.0)
+                    if max(f0) < 0.001:  # a Diffuse of old mirrors nothing, not even at its edges
+                        bsdf.inputs["Specular IOR Level"].default_value = 0.0
         replaced[name] = nm
         if drawn and how and any(f.any() for f in solid_faces[name].values()):
             solid[name] = whole = nm.copy()

@@ -48,6 +48,7 @@ CARRIED = [
     ("Specular IOR Level", "FLOAT"),
     ("IOR", "FLOAT"),
     ("Coat Weight", "FLOAT"),
+    ("Coat Roughness", "FLOAT"),
 ]
 
 
@@ -100,6 +101,12 @@ def _feed(nt, src, dst, kind):
         dst.default_value = (f, f, f, 1.0)
     else:
         dst.default_value = _value(src, kind)
+
+
+def _coated(a, b):
+    """Of two Principleds, the one with a coat when the other has none: its coat's roughness is the mix's."""
+    bare = [not s.inputs["Coat Weight"].links and _value(s.inputs["Coat Weight"], "FLOAT") == 0 for s in (a, b)]
+    return None if bare[0] == bare[1] else b if bare[0] else a
 
 
 def _specular_only(node):
@@ -239,7 +246,11 @@ class _Builder:
             for group in (self.spec, self.clear, self.glow):
                 if a.name in group and b.name in group:
                     group.add(p.name)
+            coated = _coated(a, b)
             for name, kind in CARRIED:
+                if name == "Coat Roughness" and coated is not None:
+                    _feed(self.nt, coated.inputs[name], p.inputs[name], kind)
+                    continue
                 self.carry(p, name, kind, fac, a, b,
                            "ADD" if add and name in ("Base Color", "Emission Color") else "MIX")
             self.bump(p, a, b)
