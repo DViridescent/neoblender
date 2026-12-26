@@ -42,7 +42,7 @@ from facing import behind, drawn_part, patches, viewpoints  # noqa: E402
 import numpy as np
 
 from planar import planar_materials  # noqa: E402
-from scatter import scattered_albedo  # noqa: E402
+from scatter import scattered_albedo, scattered_materials  # noqa: E402
 
 T0 = time.time()
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -1753,7 +1753,7 @@ def bake_maps(proxy, proxy_mats, with_mask, flat=None):
             keys = [k for k in LOOKS if pr and k in pr.inputs and pr.inputs[k].links]
             if keys:
                 driven[m.name] = keys
-        if driven or (maps["emission"][..., :3] > 0).any():
+        if with_mask or driven or (maps["emission"][..., :3] > 0).any():
             sw = IdSwap(proxy_mats)
             # The scene's own clamp would cut the numbers (Classroom clamps direct light at 5.5).
             clamps = sc.cycles.sample_clamp_direct, sc.cycles.sample_clamp_indirect
@@ -1878,7 +1878,9 @@ if hiding:
     note(f"{len(hiding)} parts that shadows or bounced light don't see stay so: " + ", ".join(hiding[:6]))
 page_lm, page_full, page_maps = [None] * len(pages), [None] * len(pages), [{} for _ in pages]
 page_flat = [None] * len(pages)  # the light Shader to RGB reads
-page_sss = [bool(sss_mats & {s.material.name for o in objs for s in o.material_slots if s.material}) for objs in pages]
+page_scatter = [sss_mats & {s.material.name for o in objs if o in lm_set for s in o.material_slots if s.material}
+                for objs in pages]
+page_sss = [bool(names) for names in page_scatter]
 # The lightmaps first, on the untouched materials (a diffuse bake after the emission swaps came back black on
 # some scenes, and the light should bounce off the materials Cycles renders).
 for k, objs in enumerate(pages):
@@ -1959,12 +1961,15 @@ for k, objs in enumerate(pages):
     finally:
         proxy_done()
 
+baked_scatter = set()
 if any(x is not None for x in page_lm):
     for k in range(len(pages)):
         if page_full[k] is not None and "sss" in page_maps[k]:
             albedo, light, mask, tint = scattered_albedo(page_full[k], page_lm[k], page_maps[k]["sss"])
             page_maps[k]["base"][..., :3][mask] = albedo[mask]
             page_lm[k][mask] = light[mask]
+            baked_scatter.update(scattered_materials(page_maps[k]["ids"], page_maps[k]["id_names"],
+                                                      mask, page_scatter[k]))
             note(f"page {k}: {int(mask.sum())} subsurface texels get their scattered colour as albedo "
                  f"(light tint {np.round(tint, 3).tolist()})")
     lit = np.concatenate([x[x.max(axis=2) > 1e-6] for x in page_lm if x is not None])
@@ -2680,7 +2685,7 @@ info = {
     "planar": {"materials": planar},
     # Flesh, wax, ice: their lightmap is the light Cycles scattered inside them, which a path tracer without
     # subsurface can show as it is; by the names the materials have in Blender.
-    "scattering": {"materials": sorted(sss_mats)},
+    "scattering": {"materials": sorted(baked_scatter)},
     "facing": by_angle,
     "camera": camera,
     "unit_scale": sc.unit_settings.scale_length,

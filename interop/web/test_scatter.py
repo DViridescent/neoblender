@@ -1,7 +1,7 @@
 """scatter.py: python3 interop/web/test_scatter.py (needs numpy)."""
 import numpy as np
 
-from scatter import scattered_albedo
+from scatter import scattered_albedo, scattered_materials
 
 warm = np.array([1.2, 0.97, 0.7], dtype=np.float32)
 warm /= 0.2126 * warm[0] + 0.7152 * warm[1] + 0.0722 * warm[2]
@@ -32,4 +32,13 @@ dark = irr.copy()
 dark[0] = 0
 albedo, light, mask, _ = scattered_albedo(full, dark, share)
 assert np.allclose((albedo * light)[0], full[0], atol=1e-4)
+# The same page includes static skin, a metal with a subsurface input
+# but no diffuse share, and a moving object with no static lightmap.
+ids = np.repeat(np.arange(1, 4, dtype=np.float32), 5)[None, :].repeat(5, axis=0)
+names = ["skin", "metal", "moving"]
+eligible = {"skin", "metal"}
+assert scattered_materials(ids, names, ids != 2, eligible) == {"skin"}
+assert not scattered_materials(ids, names, ids < 0, eligible)
+assert not scattered_materials(ids, names, ids > 0, set())
+assert not scattered_materials(ids + 0.5, names, ids > 0, eligible)
 print("scatter ok")

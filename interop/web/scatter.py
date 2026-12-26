@@ -5,6 +5,8 @@ colour where Cycles shows the scattered one. Cycles' own diffuse result over the
 """
 import numpy as np
 
+from bake_checks import emitting_ids
+
 MIN_SHARE = 0.05  # with less diffuse than this (nearly clear glass, metal) there is no scattered colour to read
 
 
@@ -33,3 +35,11 @@ def scattered_albedo(full, irr, share):
     # Light bluer than the scene's, or scattered in from the lit side, can show more than white would: an albedo stops
     # at 1, so the lightmap carries the rest.
     return albedo, np.where(mask[..., None], np.maximum(light, shown), light), mask, tint
+
+
+def scattered_materials(ids, id_names, mask, candidates):
+    """Only identify materials with a measured scattered colour on a static page."""
+    if not candidates or not mask.any():
+        return set()
+    used = emitting_ids(ids, mask)
+    return {id_names[i - 1] for i in used or () if 0 < i <= len(id_names)} & candidates
