@@ -30,6 +30,7 @@ from mathutils import Matrix, Vector  # noqa: E402
 from flat_styles import (CULL, Lit, Occlusion, Unlit, explicit_emission, for_eevee, reads_shader,  # noqa: E402
                          sky_light, trees)
 import box_projection  # noqa: E402
+from constant_looks import constant_glow, factor  # noqa: E402
 from legacy import modernize  # noqa: E402
 from node_groups import open_groups  # noqa: E402
 import object_random  # noqa: E402
@@ -582,6 +583,9 @@ alpha_mats = {n for n, m in mats.items() if uses_transparency(m)}
 for n in alpha_mats:
     kinds[n] = "bake"
 bake_mats = {n for n, k in kinds.items() if k == "bake"}
+# What glows in one colour all over, read before the bakes swap shaders (constant_looks.py). A see-through one's light
+# is weighted by its coverage on the page.
+glows = {n: g for n in bake_mats - alpha_mats if (g := constant_glow((out_surface(mats[n]) or (None, None))[1]))}
 # Sky portals (window cards lighting the room with the sky): found now, while the slots still hold the original
 # materials; they light the bakes and give way to the world afterwards (portal.py).
 try:
@@ -2119,7 +2123,11 @@ def baked_page_materials(k, maps, objs):
         nmap.uv_map = "nb_atlas"
         nt.links.new(tn.outputs["Color"], nmap.inputs["Color"])
         nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
-        if name in emits:
+        if name in glows and name not in sss_mats:
+            colour, k_glow = factor(glows[name])
+            bsdf.inputs["Emission Color"].default_value = (*colour, 1.0)
+            bsdf.inputs["Emission Strength"].default_value = k_glow
+        elif name in emits:
             te = tex(i_emi)
             nt.links.new(te.outputs["Color"], bsdf.inputs["Emission Color"])
             bsdf.inputs["Emission Strength"].default_value = emax

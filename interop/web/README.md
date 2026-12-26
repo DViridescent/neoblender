@@ -69,6 +69,7 @@ npm/scripts/build-wasm.sh            # -> npm/pkg/neoblender_wasm.js + _bg.wasm
 | Orbit centre | For static perspective cameras, if the bounding box centre falls outside the visible depth range, use an in-frame focus distance or the near quartile of the central view. `--pivot` overrides the distance in scene units. |
 | Specular and coat | Baked materials preserve head-on reflectance via specular tint. Linked levels and coat parameters use means over texels with an unambiguous material ID. The level shares the roughness/metal bake. |
 | Glass | `scene.json` includes `facing` for opacity driven by Layer Weight or Fresnel. Unknown mixtures keep the normal alpha bake. See `angle_glass.py` for the curve and supported inputs. |
+| Constant emission | Opaque, uniformly glowing surfaces export linear colour and strength directly. Textured, translucent and scattering surfaces keep their emission maps. |
 
 ## Measuring
 
