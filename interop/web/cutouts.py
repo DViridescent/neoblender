@@ -60,6 +60,9 @@ def drawn_as(alpha, uv, faces=None, count=None):
     x, y = np.clip(q[:, 0], 1, w - 2), np.clip(q[:, 1], 1, h - 2)
     a = alpha[y, x]
     near = np.stack([alpha[y + dy, x + dx] for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
-    half = (a > 0.1) & (a < 0.9)
-    crisp = half.mean() < 0.02 or np.median(np.ptp(near, axis=0)[half]) > 0.4
-    return solid, "MASK" if crisp and (a < 0.5).any() and (a > 0.5).any() else "BLEND", float(a.mean())
+    # A tinted pane can sit on either side of 0.5. Only round when we
+    # see both endpoints and intermediate values are confined to edges.
+    clear, opaque = a <= 1 - SOLID, a >= SOLID
+    soft = ~(clear | opaque) & (np.ptp(near, axis=0) <= 0.4)
+    crisp = clear.any() and opaque.any() and soft.mean() < 0.001
+    return solid, "MASK" if crisp else "BLEND", float(a.mean())

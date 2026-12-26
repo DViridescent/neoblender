@@ -39,6 +39,12 @@ glass = np.full((n, n), 0.3, np.float32)
 assert drawn_as(glass, np.array(wall))[1] == "BLEND"
 assert drawn_as(glass * 0, np.array(wall))[1] == "BLEND"
 assert drawn_as(np.full_like(page, 0.97), np.array(wall))[1] == "BLEND"
+# A dark and a light tint sharing a material are still translucent.
+tints = np.where(x < 128, 0.05, 0.95)
+assert drawn_as(tints, np.array(wall + leaf))[1] == "BLEND"
+mixed = page.copy()
+mixed[:, :128] = 0.95
+assert drawn_as(mixed, np.array(wall + leaf))[1] == "BLEND"
 spanning = np.ones((1024, 1024), np.float32)
 spanning[4:8, 4:8] = 0.0
 assert alpha_range(spanning, [[[0, 0], [1, 0], [0, 1]]])[0][0] == 0
