@@ -24,6 +24,7 @@ import bpy, bmesh, json, math, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bake_checks import GpuErrors, Passes, emitting_ids  # noqa: E402
 from looks import head_on_tint, material_means  # noqa: E402
+from angle_glass import curve as facing_curve  # noqa: E402
 from cutouts import drawn_as  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 from flat_styles import (CULL, Lit, Occlusion, Unlit, explicit_emission, for_eevee, reads_shader,  # noqa: E402
@@ -1930,6 +1931,14 @@ for k, objs in enumerate(pages):
 # Wet ground and other flat, smooth materials the viewer mirrors the scene in. Asked while the materials still are the
 # scene's: the baked ones read their roughness from a picture, and none passed.
 planar = [] if animated else planar_materials(sc, meshes)
+# Read the original graphs before modernize folds away their angle dependence.
+by_angle = {n: c for n in sorted(alpha_mats) if (c := facing_curve(mats[n]))}
+for n, curve in by_angle.items():
+    if curve.pop("front", False):
+        culled.add(n)
+        mats[n].use_backface_culling = True
+if by_angle:
+    note(f"opacity by angle: {', '.join(by_angle)}")
 # Older shader trees (Diffuse, Glossy, ... joined by Mix shaders) as one Principled, so the bakes read their
 # colours and textures (legacy.py).
 modernized = [n for n in sorted(bake_mats) if modernize(mats[n])]
@@ -2083,7 +2092,7 @@ def baked_page_materials(k, maps, objs):
 
         tb = tex(i_base)
         nt.links.new(tb.outputs["Color"], bsdf.inputs["Base Color"])
-        drawn = sort_alpha(name) if name in alpha_mats else None
+        drawn = sort_alpha(name) if name in alpha_mats and name not in by_angle else None
         if name in alpha_mats and not drawn:
             nt.links.new(tb.outputs["Alpha"], bsdf.inputs["Alpha"])
             nm.surface_render_method = "BLENDED"
@@ -2666,6 +2675,7 @@ info = {
     # Flesh, wax, ice: their lightmap is the light Cycles scattered inside them, which a path tracer without
     # subsurface can show as it is; by the names the materials have in Blender.
     "scattering": {"materials": sorted(sss_mats)},
+    "facing": by_angle,
     "camera": camera,
     "unit_scale": sc.unit_settings.scale_length,
     "path": {"step": PATH_STEP, "fields": "frame,pos3,fwd3,up3,fov_y_deg,focus,fstop", "keys": path},
