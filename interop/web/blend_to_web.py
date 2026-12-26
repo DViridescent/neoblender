@@ -24,7 +24,7 @@ import bpy, bmesh, json, math, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bake_checks import Passes, emitting_ids  # noqa: E402
 from cutouts import drawn_as  # noqa: E402
-from mathutils import Matrix  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 from flat_styles import (CULL, Lit, Occlusion, Unlit, explicit_emission, for_eevee, reads_shader,  # noqa: E402
                          sky_light, trees)
 from legacy import modernize  # noqa: E402
@@ -88,6 +88,7 @@ MARGIN = int(arg("--margin", "2"))
 PAGES = max(1, int(arg("--pages", "1")))
 # Sets built for one camera: the viewer keeps the orbit within this many degrees of the film's view.
 ORBIT_LIMIT = float(arg("--orbit-limit", "0"))
+PIVOT = float(arg("--pivot", "0"))  # distance along the optical axis, in scene units
 # Lightmaps go through OIDN (Blender's compositor Denoise node): a few hundred samples per texel left dark scenes
 # lit by small lamps speckled.
 LM_DENOISE = not arg("--no-lm-denoise", flag=True)
@@ -596,6 +597,30 @@ for o in meshes:
         needs_atlas.append(o)
 
 
+def orbit_centre(lo, hi):
+    """The point the viewer's orbit turns around: its own rule, the middle of the box, unless pivot.py says otherwise."""
+    at = sc.camera.matrix_world.translation
+    return (lo + hi) / 2 if not PIVOT else np.array(
+        at + (sc.camera.matrix_world.to_3x3() @ Vector((0, 0, -1))).normalized() * PIVOT)
+
+
+if not ANIM and sc.camera and sc.camera.data.type == "PERSP" and not PIVOT and meshes:
+    from pivot import centre_distance, seen
+
+    _cam, _dg = sc.camera, bpy.context.evaluated_depsgraph_get()
+    _pts = np.array([o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box])
+    _ahead = np.array((_cam.matrix_world.to_3x3() @ Vector((0, 0, -1))).normalized())
+    _dof = _cam.data.dof
+    _focus = None
+    if _dof.use_dof:
+        _focus = _dof.focus_distance if not _dof.focus_object else (
+            _dof.focus_object.matrix_world.translation - _cam.matrix_world.translation).length
+    PIVOT = centre_distance(float(((_pts.min(0) + _pts.max(0)) / 2 - np.array(_cam.matrix_world.translation)) @ _ahead),
+                            _focus, seen(sc, _dg, 1.0), seen(sc, _dg, 0.5)) or 0
+if PIVOT:
+    note(f"the orbit turns around a point {PIVOT:.2f} m ahead")
+
+
 def is_glass(mat):
     return bool(mat and mat.use_nodes and mat.node_tree) and any(
         n.bl_idname in ("ShaderNodeBsdfGlass", "ShaderNodeBsdfRefraction")
@@ -676,7 +701,7 @@ def turn_to_viewer(objs, samples=12):
     cm = sc.camera.matrix_world
     fwd = np.array(cm.to_3x3() @ _V((0, 0, -1)))
     cam_ = np.array(cm.translation) - (fwd * 30 * diag if sc.camera.data.type == "ORTHO" else 0)
-    centre = (lo_ + hi_) / 2
+    centre = orbit_centre(lo_, hi_)
     fwd /= max(1e-12, np.linalg.norm(fwd))
     target = cam_ + fwd * max(0.02, float((centre - cam_) @ fwd))
     near = sc.camera.data.clip_start if sc.camera.data.type == "PERSP" else 0.0
@@ -2156,7 +2181,6 @@ def render_equirect(path, pos, samples, w_, h_, world_only=False, studio=False, 
 
 
 # bounds of what renders
-from mathutils import Vector  # noqa: E402
 
 lo = Vector((1e9, 1e9, 1e9))
 hi = Vector((-1e9, -1e9, -1e9))
@@ -2365,6 +2389,7 @@ def cam_record(cam):
         # Orthographic cameras: the viewer and the path tracer stand far back with a long lens.
         "ortho_scale": d.ortho_scale if d.type == "ORTHO" else None,
         "clip_start": round(d.clip_start, 4),
+        **({"pivot": round(PIVOT, 4)} if PIVOT else {}),
     }
 
 
