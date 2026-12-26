@@ -22,7 +22,7 @@ for animated objects. Run with --disable-autoexec: scripts embedded in a downloa
 import bpy, bmesh, json, math, os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bake_checks import Passes, emitting_ids  # noqa: E402
+from bake_checks import GpuErrors, Passes, emitting_ids  # noqa: E402
 from cutouts import drawn_as  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 from flat_styles import (CULL, Lit, Occlusion, Unlit, explicit_emission, for_eevee, reads_shader,  # noqa: E402
@@ -964,8 +964,38 @@ def bake(kind, img, objs, samples, pass_filter=None, normal_space="TANGENT", mar
     if kind == "NORMAL":
         kw.update(normal_space=normal_space)
     t = time.time()
-    bpy.ops.object.bake(**kw)
+    lost = False
+    if sc.cycles.device == "GPU":
+        with GpuErrors() as gpu:
+            bpy.ops.object.bake(**kw)
+        lost = gpu.lost
+    else:
+        bpy.ops.object.bake(**kw)
     note(f"baked {kind} {sorted(pass_filter or [])} {samples} spp in {time.time() - t:.1f}s")
+    return lost
+
+
+def bake_page(kind, name, proxy, samples, fill=(0, 0, 0, 1), keep=False, **kw):
+    """Retry a lost material or normal page. A valid black emission or mask still has coverage in alpha."""
+    original = sc.cycles.device
+    try:
+        for device in (original, original, "CPU"):
+            sc.cycles.device = device
+            img = new_image(name, True, fill)
+            try:
+                lost = bake(kind, img, [proxy], samples, **kw)
+                page = pixels(img)
+                if device == "CPU" or (not lost and page.any()):
+                    if keep:  # Occlusion.answer reads the Blender image itself.
+                        result, img = img, None
+                        return result
+                    return page
+                note(f"{name}: {'GPU error' if lost else 'empty page'}, retrying")
+            finally:
+                if img is not None:
+                    bpy.data.images.remove(img)
+    finally:
+        sc.cycles.device = original
 
 
 def unkey(path):
@@ -1505,50 +1535,76 @@ def bake_lightmap(proxy, tag, with_color, light=("DIRECT", "INDIRECT"), samples=
         jobs["full"] = {"COLOR", "DIRECT", "INDIRECT"}
     sums, covered = {k: Passes() for k in jobs}, np.zeros((ATLAS, ATLAS), dtype=bool)
 
-    def one(key, i, attempts):
-        for attempt in attempts:
-            sc.cycles.seed = LM_SEED + i
-            # a fresh image every pass: re-baking into the same one sometimes reads back cleared
-            img = new_image(f"nb_{key}{tag}_{i}_{attempt}", True)
-            bake("DIFFUSE", img, [proxy], max(1, samples // passes), jobs[key])
+    original = sc.cycles.device
+    spp = max(1, samples // passes)
+
+    def shot(key, i, seed, count):
+        sc.cycles.seed = LM_SEED + seed
+        # Cycles sometimes returns cleared pixels when baking again into an old image.
+        img = new_image(f"nb_{key}{tag}_{i}_{seed}", True)
+        try:
+            lost = bake("DIFFUSE", img, [proxy], count, jobs[key])
             part = pixels(img)
+            if sc.cycles.device == "GPU" and (lost or not part.any()):
+                note(f"{key} pass {i}: {'GPU error' if lost else 'empty page'}")
+                return None
             covered[part[..., 3] > 0] = True
-            part = part[..., :3].copy()
+            return part[..., :3].copy()
+        finally:
             bpy.data.images.remove(img)
-            if part.max() > 0:
-                break
-            # A discarded Metal command buffer comes back black: one more try on the GPU, then the CPU.
-            device = "GPU" if attempt == 0 and (BAKE_DEVICE or "GPU") == "GPU" else "CPU"
-            note(f"empty lightmap pass, baking it again on the {device}")
-            sc.cycles.device = device
-        sc.cycles.device = BAKE_DEVICE or "GPU"  # one bad pass doesn't send the rest to the CPU
-        return part
+
+    def cpu(key, i):
+        try:
+            sc.cycles.device = "CPU"
+            return shot(key, i, i, spp)
+        finally:
+            sc.cycles.device = original
+
+    def one(key, i):
+        """Return a pass and whether it ran on the CPU, whose result needs no further retries."""
+        part = shot(key, i, i, spp)
+        if part is not None:
+            return part, original == "CPU"
+        # A shorter job can get through on a busy GPU. Keep the same sample count even below 4 spp.
+        pieces = min(4, spp)
+        count, extra = divmod(spp, pieces)
+        note(f"retrying {key} pass {i} in {pieces} pieces on the GPU")
+        total = 0
+        for k in range(pieces):
+            n = count + (k < extra)
+            seed = i + passes * (k + 1)
+            part = shot(key, i, seed, n)
+            if part is None and pieces > 1:
+                part = shot(key, i, seed, n)
+            if part is None:
+                note(f"retrying {key} pass {i} on the CPU")
+                return cpu(key, i), True
+            total = total + part * (n / spp)
+        return total, False
 
     for i in range(passes):
         for key in jobs:
-            again = sums[key].add(i, one(key, i, range(3)))
-            while again:
-                j, was = again.pop()
+            part, trusted = one(key, i)
+            for j, was in sums[key].add(i, part, trust=trusted):
                 note(f"lightmap pass {j} ({key}) lacks part of its light, baking it again")
-                if sums[key].add(j, one(key, j, range(3, 6)), was=was):
+                part, trusted = one(key, j)
+                if sums[key].add(j, part, was=was, trust=trusted):
                     note(f"lightmap pass {j} ({key}) lost light twice, baking it on the CPU")
-                    sc.cycles.device = "CPU"
-                    sums[key].add(j, one(key, j, range(6, 9)), trust=True)
+                    sums[key].add(j, cpu(key, j), trust=True)
     acc = {k: sums[k].finish() if k in sums else None for k in ("irr", "full")}
     normals = None
     if LM_DENOISE:
-        img = new_image(f"nb_guide{tag}", True)
-        # Fine bumps (cloth) turn from texel to texel: one sample each made a noisy guide, and the light kept its noise.
-        bake("NORMAL", img, [proxy], 32, normal_space="OBJECT")
-        n = pixels(img)
+        # Fine bumps need more than a single sample for a useful guide.
+        n = bake_page("NORMAL", f"nb_guide{tag}", proxy, 32, normal_space="OBJECT")
         normals = np.where(covered[..., None], n[..., :3] * 2 - 1, 0).astype(np.float32)
-        bpy.data.images.remove(img)
     irr, full = (None if acc[k] is None else fill_gaps(acc[k] / passes, covered) for k in ("irr", "full"))
     return irr, full, normals
 
 
 def bake_maps(proxy, proxy_mats, with_mask, flat=None):
     """Base colour, roughness/metal, transparency, normal and emission of one page's baked materials."""
+    if BAKE_DEVICE:
+        sc.cycles.device = BAKE_DEVICE
     maps = {}
     lit = None
     if flat is not None:
@@ -1561,70 +1617,57 @@ def bake_maps(proxy, proxy_mats, with_mask, flat=None):
     shade = Occlusion(proxy_mats if culled & {m.name for m in proxy_mats} else [])
     try:
         if shade.mats:
-            img = new_image("nb_occlusion", True)
             shells = culled - {m.name for m in shade.mats}  # a basket seen from one side still needs its own
             bare, bare_done = without(proxy, shells)
             shade.show()
             try:
-                bake("EMIT", img, [bare], MAT_SAMPLES)
+                img = bake_page("EMIT", "nb_occlusion", bare, MAT_SAMPLES, keep=True)
             finally:
                 shade.restore()
                 bare_done()
-            pixels(img)
             shade.answer(img, "nb_atlas")
         sw = EmitSwap(proxy_mats, "Base Color", fallback_color)
-        img = new_image("nb_base", True)
         try:
-            bake("EMIT", img, [proxy], MAT_SAMPLES)
+            maps["base"] = bake_page("EMIT", "nb_base", proxy, MAT_SAMPLES)
         finally:
             sw.restore()
-        maps["base"] = pixels(img)
         sw = EmitSwap(proxy_mats, ("Roughness", "Metallic"), (const_fallback(0.5), const_fallback(0.0)))
-        img = new_image("nb_rm", True)
         try:
-            bake("EMIT", img, [proxy], MAT_SAMPLES)
+            rm = bake_page("EMIT", "nb_rm", proxy, MAT_SAMPLES)
         finally:
             sw.restore()
-        rm = pixels(img)
         maps["rough"], maps["metal"] = rm[..., 0], rm[..., 1]
         if alpha_mats:
             sw = TransparencySwap(proxy_mats)
-            img = new_image("nb_transparency", True)
             try:
-                bake("EMIT", img, [proxy], MAT_SAMPLES)
+                alpha = bake_page("EMIT", "nb_transparency", proxy, MAT_SAMPLES)
             finally:
                 sw.restore()
-            maps["alpha"] = 1.0 - np.clip(pixels(img)[..., 0], 0, 1)
+            maps["alpha"] = 1.0 - np.clip(alpha[..., 0], 0, 1)
         else:
             maps["alpha"] = np.ones(maps["base"].shape[:2], dtype=np.float32)
-        img = new_image("nb_normal", True, (0.5, 0.5, 1, 1))
-        bake("NORMAL", img, [proxy], MAT_SAMPLES)
-        maps["normal"] = pixels(img)
-        img = new_image("nb_emission", True)
-        bake("EMIT", img, [proxy], MAT_SAMPLES)
-        maps["emission"] = pixels(img)
+        maps["normal"] = bake_page("NORMAL", "nb_normal", proxy, MAT_SAMPLES, (0.5, 0.5, 1, 1))
+        maps["emission"] = bake_page("EMIT", "nb_emission", proxy, MAT_SAMPLES)
         if (maps["emission"][..., :3] > 0).any():
             sw = IdSwap(proxy_mats)
-            img = new_image("nb_ids", True)
             # The scene's own clamp would cut the numbers (Classroom clamps direct light at 5.5).
             clamps = sc.cycles.sample_clamp_direct, sc.cycles.sample_clamp_indirect
             sc.cycles.sample_clamp_direct = sc.cycles.sample_clamp_indirect = 0
             try:
                 # No margin: past an island's edge Blender averages the numbers around it into one of nobody's.
-                bake("EMIT", img, [proxy], 1, margin=0)
+                ids = bake_page("EMIT", "nb_ids", proxy, 1, margin=0)
             finally:
                 sc.cycles.sample_clamp_direct, sc.cycles.sample_clamp_indirect = clamps
                 sw.restore()
-            maps["ids"] = pixels(img)[..., 0].copy()
+            maps["ids"] = ids[..., 0].copy()
             maps["id_names"] = sw.names
         if with_mask:
             sw = MaskSwap(proxy_mats, {m.name: diffuse_share(m) for m in proxy_mats if m.name in sss_mats})
-            img = new_image("nb_sss", True)
             try:
-                bake("EMIT", img, [proxy], 1)
+                sss = bake_page("EMIT", "nb_sss", proxy, 1)
             finally:
                 sw.restore()
-            maps["sss"] = pixels(img)[..., 0] * (1.0 - np.clip(maps["metal"], 0, 1))
+            maps["sss"] = sss[..., 0] * (1.0 - np.clip(maps["metal"], 0, 1))
     finally:
         shade.restore()
         coords.restore()
