@@ -2237,10 +2237,14 @@ if world["hdri"]:
 
 # ------------------------------------------------------------------ lights, camera
 lights = []
+portals_ = []
 for o in sc.objects:
     if o.type != "LIGHT" or not renders(o):
         continue
     L = o.data
+    if L.type == "AREA" and getattr(L.cycles, "is_portal", False):
+        portals_.append(o.name)  # gives no light: it tells Cycles where the sky comes in
+        continue
     mw = o.matrix_world
     pos = list(mw.translation)
     fwd = (mw.to_3x3() @ Vector((0, 0, -1))).normalized()
@@ -2276,6 +2280,8 @@ for o in sc.objects:
     if not o.visible_glossy:
         rec["glossy"] = False  # lights surfaces, but no highlight or mirror image (Blender ray visibility)
     lights.append(rec)
+if portals_:
+    note(f"{len(portals_)} light portals left out: {', '.join(portals_)}")
 
 
 def card_emission(o):
