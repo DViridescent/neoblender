@@ -27,6 +27,7 @@ from cutouts import drawn_as  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 from flat_styles import (CULL, Lit, Occlusion, Unlit, explicit_emission, for_eevee, reads_shader,  # noqa: E402
                          sky_light, trees)
+import box_projection  # noqa: E402
 from legacy import modernize  # noqa: E402
 from node_groups import open_groups  # noqa: E402
 import object_random  # noqa: E402
@@ -874,6 +875,7 @@ def pack_atlas(objs):
         note(f"atlas page refit into 0..1 (was {lo.round(2).tolist()}..{hi.round(2).tolist()})")
 
 
+without_uvs = set()  # before the atlas adds UV layers
 pages = []
 if needs_atlas:
     if LIGHTMAP:
@@ -889,6 +891,7 @@ if needs_atlas:
     for o in needs_atlas:
         me = o.data
         if not me.uv_layers:
+            without_uvs.add(me.name)
             me.uv_layers.new(name="UVMap")
         # keep the UV map the textures read (active render) as TEXCOORD_0, drop the rest. Those read by name stay for
         # the bakes where every material is baked: the atlas alone goes into the file then.
@@ -1101,10 +1104,24 @@ class EmitSwap:
                 nt.nodes.remove(n)
 
 
+def sphere_map(co):
+    """Where Cycles puts a mesh without UVs for the tangents of its normal maps (map_to_sphere)."""
+    x, y, z = np.asarray(co, dtype=np.float64).T
+    r = np.sqrt(x * x + y * y + z * z)
+    u = np.where((x == 0) & (y == 0), 0.0, 0.5 - np.arctan2(x, y) / (2 * np.pi))
+    v = 1.0 - np.arccos(np.clip(z / np.maximum(r, 1e-30), -1, 1)) / np.pi
+    return np.stack([u, v], 1) * (r > 0)[:, None]
+
+
 class CoordSwap:
     """The bake proxy joins many objects into one, so Object and Generated texture coordinates and Object Info are read
     from per-vertex attributes that keep each part's own values (procedural patterns stay where they were, a forest
     whose trees take their hue from the object's colour keeps its hues)."""
+
+    # With nothing plugged in, these read Generated (each checked against a Cycles render). White Noise doesn't.
+    # Blender hides their socket's value for that very reason: `hide_value` says nothing against them.
+    READS_GENERATED = {"ShaderNodeTex" + k for k in
+                       ("Brick", "Checker", "Gabor", "Gradient", "Magic", "Noise", "Voronoi", "Wave")}
 
     SOCKETS = {
         "ShaderNodeTexCoord": (("Object", "nb_obj", "Vector"), ("Generated", "nb_gen", "Vector")),
@@ -1128,6 +1145,15 @@ class CoordSwap:
                     attrs[name] = a
                 return attrs[name].outputs[out]
 
+            own, made = [], []
+
+            def normal():
+                if not own:
+                    n, nodes = box_projection.own_normal(nt, attr)
+                    own.append(n)
+                    made.extend(nodes)
+                return own[0]
+
             for n in list(nt.nodes):
                 if n.bl_idname in sockets and getattr(n, "object", None) is None:
                     for out_name, name, kind in sockets[n.bl_idname]:
@@ -1140,19 +1166,38 @@ class CoordSwap:
                 elif n.bl_idname == "ShaderNodeVertexColor" and not n.layer_name:
                     n.layer_name = "nb_vcol"
                     self.saved.append((nt, "layer", [n]))
-                elif (n.bl_idname.startswith("ShaderNodeTex") and n.bl_idname not in
-                      ("ShaderNodeTexImage", "ShaderNodeTexEnvironment", "ShaderNodeTexCoord")):
-                    v = n.inputs.get("Vector")
-                    if v is not None and not v.links and not v.hide_value:
+                elif n.bl_idname in self.READS_GENERATED:
+                    v = n.inputs["Vector"]
+                    if not v.links:
                         nt.links.new(attr("nb_gen"), v)
                         self.saved.append((nt, None, [v]))
-            self.saved.append((nt, "nodes", list(attrs.values())))
+                elif n.bl_idname == "ShaderNodeNormalMap" and n.space == "TANGENT" and not n.uv_map and own_tangents:
+                    n.uv_map = tangent_name
+                    self.saved.append((nt, "uv_map", [n]))
+            # Last: their copies read what the coordinates above were just plugged into.
+            for n in list(nt.nodes):
+                if n.bl_idname == "ShaderNodeTexCoord" and n.object is None and n.outputs["Normal"].links:
+                    new = {"Normal": normal()}
+                elif n.bl_idname == "ShaderNodeTexImage" and n.projection == "BOX" and n.image:
+                    new, nodes = box_projection.flat(nt, n, normal())
+                    made += nodes
+                else:
+                    continue
+                for name, source in new.items():
+                    o = n.outputs[name]
+                    targets = [l.to_socket for l in o.links]
+                    for t in targets:
+                        nt.links.new(source, t)
+                    self.saved.append((nt, o, targets))
+            self.saved.append((nt, "nodes", made + list(attrs.values())))
 
     def restore(self):
         for nt, o, targets in reversed(self.saved):
             if o == "nodes":
                 for a in targets:
                     nt.nodes.remove(a)
+            elif o == "uv_map":
+                targets[0].uv_map = ""
             elif o == "layer":
                 targets[0].layer_name = ""
             elif o is None:
@@ -1186,7 +1231,23 @@ def unmirror(me, world, sign=1):
         me.normals_split_custom_set(normals[corners].tolist())
 
 
+used_nodes = [n for m in mats.values() for nt in trees(m) for n in nt.nodes]
+own_normals = any((n.bl_idname == "ShaderNodeTexImage" and n.projection == "BOX") or
+                  (n.bl_idname == "ShaderNodeTexCoord" and n.outputs["Normal"].links) for n in used_nodes)
+own_tangents = bool(without_uvs) and any(n.bl_idname == "ShaderNodeNormalMap" and n.space == "TANGENT"
+                                         and not n.uv_map for n in used_nodes)
+tangent_name = "nb_tangent"
+# Leave a slot for nb_main in the joined mesh as well as one for the tangent frame.
+if own_tangents and any(len(o.data.uv_layers) >= 7 for o in meshes + cards):
+    own_tangents = False
+    note("keeping existing tangents: UV layer limit")
+if own_tangents:
+    names_in_use = {a.name for me in bpy.data.meshes for a in me.attributes}
+    while tangent_name in names_in_use:
+        tangent_name += "_"
 PART_ATTRS = ("nb_obj", "nb_gen", "nb_color", "nb_place", "nb_random", "nb_back", "nb_unseen")
+if own_normals:
+    PART_ATTRS += box_projection.AXES
 page_images = {}  # baked page image -> its size in the file
 unnamed_colors = any(n.bl_idname == "ShaderNodeVertexColor" and not n.layer_name
                      for m in mats.values() for nt in trees(m) for n in nt.nodes)
@@ -1217,23 +1278,43 @@ def faces_away(o, eye):
     return area[away].sum() > 0.9 * area.sum()
 
 
-def part_attrs(me, o):
+def part_attrs(me, o, proxy_inverse=None):
     """What CoordSwap reads, on mesh `me` of object `o`."""
     n = len(me.vertices)
     co = np.empty(n * 3, dtype=np.float32)
     me.vertices.foreach_get("co", co)
     co = co.reshape(-1, 3)
-    lo, hi = co.min(axis=0), co.max(axis=0)
+    # Blender allows an explicit texture space independent of the bounds. Flat parts have thickness here too.
+    loc, size = np.array(me.texspace_location), np.array(me.texspace_size)
+    size[size == 0] = 1
+    generated = (co - loc) / (2 * size) + 0.5
     rnd = instance_random.get(o.session_uid)
     if rnd is None:
         rnd = object_random.by_name(o.name)
-    values = (co, (co - lo) / np.maximum(hi - lo, 1e-6), tuple(o.color)[:3], tuple(o.matrix_world.translation),
+    values = (co, generated, tuple(o.color)[:3], tuple(o.matrix_world.translation),
               (rnd,) * 3, (float(o.name in turned),) * 3, unseen(o))
+    if own_normals:
+        # own_normal starts with a proxy-space normal. To get the part normal, multiply by
+        # transpose(proxy^-1 @ part). On an unjoined object this transform is the identity.
+        axes = np.eye(3) if proxy_inverse is None else np.array(proxy_inverse @ o.matrix_world.to_3x3())
+        values += tuple(axes.T)
     for name, v in zip(PART_ATTRS, values):
         if name in me.attributes:
             me.attributes.remove(me.attributes[name])
         a = me.attributes.new(name, "FLOAT_VECTOR", "POINT")
         a.data.foreach_set("vector", np.broadcast_to(np.asarray(v, dtype=np.float32), (n, 3)).ravel())
+    if own_tangents:
+        # The active UV name may differ across parts. The tangent frame must be available by
+        # one common name, also on objects sharing these materials outside the proxy.
+        if o.data.name in without_uvs or not me.uv_layers:
+            at = np.empty(len(me.loops), dtype=np.int32)
+            me.loops.foreach_get("vertex_index", at)
+            uv = sphere_map(co)[at].astype(np.float32).ravel()
+        else:
+            uv = np.empty(len(me.loops) * 2, dtype=np.float32)
+            main = next((u for u in me.uv_layers if u.active_render), me.uv_layers[0])
+            main.uv.foreach_get("vector", uv)
+        me.uv_layers.new(name=tangent_name, do_init=False).uv.foreach_set("vector", uv)
     # A Color Attribute node without a name reads the active one, which has another name on another part.
     if "nb_vcol" in me.attributes:
         me.attributes.remove(me.attributes["nb_vcol"])
@@ -1253,10 +1334,14 @@ def part_attrs(me, o):
 def bake_proxy(objs):
     """Join world-space copies of `objs` into one mesh: Cycles then syncs the scene once per pass instead of
     once per object (hundreds of parts took minutes per pass). Originals are hidden while it exists."""
+    # Join keeps the first object's transform. A mirrored first part is put into world
+    # space by unmirror below, so in that case the proxy's transform is the identity.
+    first = objs[0].matrix_world.to_3x3()
+    inverse = Matrix.Identity(3) if first.determinant() < 0 else first.inverted_safe()
     dups = []
     for o in objs:
         me = o.data.copy()
-        part_attrs(me, o)
+        part_attrs(me, o, inverse)
         # Joining matches UV maps by name, and only the first part's stays the one textures read: parts whose map is
         # called something else lost their pictures (Lynxsdesign: 35 materials). All read a copy with one name.
         main = next((u.name for u in me.uv_layers if u.active_render), None)
@@ -1748,6 +1833,8 @@ def coord_attrs(objs):
 
     def undo():
         for me in added:
+            if own_tangents and tangent_name in me.uv_layers:
+                me.uv_layers.remove(me.uv_layers[tangent_name])
             for name in (*PART_ATTRS, "nb_vcol"):
                 if name in me.attributes:
                     me.attributes.remove(me.attributes[name])
