@@ -2663,6 +2663,9 @@ info = {
     "tonemap": tonemap,
     # planar.py; by the names the materials have in Blender.
     "planar": {"materials": planar},
+    # Flesh, wax, ice: their lightmap is the light Cycles scattered inside them, which a path tracer without
+    # subsurface can show as it is; by the names the materials have in Blender.
+    "scattering": {"materials": sorted(sss_mats)},
     "camera": camera,
     "unit_scale": sc.unit_settings.scale_length,
     "path": {"step": PATH_STEP, "fields": "frame,pos3,fwd3,up3,fov_y_deg,focus,fstop", "keys": path},
