@@ -753,12 +753,6 @@ def turn_to_viewer(objs, samples=12):
         note(f"{total} faces on {len(names)} objects turned to where they are seen from: " + ", ".join(names[:12]))
 
 
-if LIGHTMAP and needs_atlas and sc.camera and not ANIM:
-    try:
-        turn_to_viewer([o for o in needs_atlas if o.name not in animated])
-    except Exception as e:  # a scene this can't read is baked as it was modelled
-        note(f"check for faces seen from behind skipped: {e}")
-
 # ------------------------------------------------------------------ atlas UVs
 def world_area(o):
     me = o.data
@@ -927,6 +921,15 @@ if needs_atlas:
     if DENSITY_PATH and sc.camera:
         note("atlas density follows the camera path")
 
+
+# Reversing a patch before unwrapping can repack unrelated islands on
+# the page. Flip only after packing. Blender reverses the corner UVs
+# with the polygon, so each vertex keeps its original atlas location.
+if LIGHTMAP and needs_atlas and sc.camera and not ANIM:
+    try:
+        turn_to_viewer([o for o in needs_atlas if o.name not in animated])
+    except Exception as e:  # a scene this can't read is baked as it was modelled
+        note(f"check for faces seen from behind skipped: {e}")
 
 # ------------------------------------------------------------------ baking helpers
 def new_image(name, float_buffer, color=(0, 0, 0, 1)):
