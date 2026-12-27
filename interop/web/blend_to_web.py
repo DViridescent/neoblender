@@ -2640,9 +2640,11 @@ kw = dict(filepath=glb, export_format="GLB", use_selection=True, export_apply=Tr
           # Otherwise the exporter goes to frame 0 first: what is keyed left the place it was baked in (DOGWALK's trees).
           export_current_frame=not (ANIM and animated))
 if ANIM and animated:
-    # SCENE mode samples everything that moves (actions, drivers, constraints) into one timeline.
+    # Sample object transforms every frame, independently of the camera path.
+    # A fast joint can turn more than half a revolution between camera keys.
+    # glTF interpolates along the short arc, putting its highlight on the wrong side.
     kw.update(export_animation_mode="SCENE", export_frame_range=True, export_force_sampling=True,
-              export_frame_step=PATH_STEP, export_optimize_animation_size=True)
+              export_frame_step=1, export_optimize_animation_size=True)
 try:
     bpy.ops.export_scene.gltf(**kw)
 except TypeError as e:
