@@ -141,7 +141,11 @@ def regrid(gltf, blob, bits=16):
     widest = max(g["world"] for g in info.values()) or 1.0
 
     # Every mesh around its own origin, its widest side at `rel` of the grid (halved at most by the power of two).
-    animated = {c["target"].get("node") for a in gltf.get("animations", []) for c in a["channels"]}
+    targets = [c["target"] for a in gltf.get("animations", []) for c in a["channels"]]
+    animated = {t.get("node") for t in targets}
+    # Inspect the original hierarchy before adding any grid compensation nodes.
+    rotating_parent = any(t.get("path") == "rotation" and t.get("node") is not None
+                          and nodes[t["node"]].get("children") for t in targets)
     move = {}
     for r, g in info.items():
         if g["fixed"]:
@@ -233,7 +237,8 @@ def regrid(gltf, blob, bits=16):
         for n in nodes:
             if "mesh" in n:
                 n["mesh"] = new[n["mesh"]]
-    return {"triangles": total, "zero_area": dropped, "step": widest / levels, "regridded": len(move)}
+    return {"triangles": total, "zero_area": dropped, "step": widest / levels, "regridded": len(move),
+            "rotating_parent": rotating_parent}
 
 
 def regrid_file(src, dest, bits=16):

@@ -34,9 +34,14 @@ def pack_glb(name_in, name_out, uv_bits):
     # First, each mesh on a grid that suits its size, and no triangles without area (glb_grid.py).
     grid = os.path.join(dest, "_grid.glb")
     grids[name_out] = regrid_file(os.path.join(src, name_in), grid, 16)
+    # A rotating hierarchy already composes several transforms. Cancelling a large
+    # fixed-point decode offset can put a secondary ray back on its own surface.
+    # Float quantization avoids that extra transform. Static previews keep their size.
+    positions = ["-vpf"] if grids[name_out].get("rotating_parent") else []
     try:
         subprocess.run([gltfpack, "-i", grid, "-o", os.path.join(dest, name_out),
-                        "-cc", "-kn", "-km", "-ke", "-kv", "-vp", "16", "-vtf", "-vt", str(uv_bits), "-vn", "10", "-af", "0"],
+                        "-cc", "-kn", "-km", "-ke", "-kv", "-vp", "16", *positions,
+                        "-vtf", "-vt", str(uv_bits), "-vn", "10", "-af", "0"],
                        check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     finally:

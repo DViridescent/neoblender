@@ -108,6 +108,15 @@ class GlbGrid(unittest.TestCase):
         self.assertNotIn("scale", g["nodes"][2])
         self.assertEqual(g["nodes"][g["nodes"][0]["children"][1]]["extras"], {"nb_page": 2})
 
+    def test_rotating_parent_excludes_grid_helpers(self):
+        for target, channel, expected in [(0, "rotation", True), (1, "rotation", False),
+                                          (0, "translation", False), (None, "rotation", False)]:
+            with self.subTest(target=target, channel=channel):
+                tracks = [] if target is None else [{"channels": [{"target": {"node": target, "path": channel}}]}]
+                g, blob = scene([BEAD], [{"children": [1]}, {"mesh": 0}], tracks)
+                g["scenes"][0]["nodes"] = [0]
+                self.assertEqual(regrid(g, blob)["rotating_parent"], expected)
+
     def test_meshes_that_share_positions_move_together(self):
         g, blob = scene([CABLE, BEAD], [{"name": "a", "mesh": 1}, {"name": "b", "mesh": 2, "scale": [3] * 3}, {"name": "cable", "mesh": 0}])
         g["meshes"].append({"primitives": [dict(g["meshes"][1]["primitives"][0], material=1)]})

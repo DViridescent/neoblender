@@ -2683,6 +2683,24 @@ for o in meshes:
         o.select_set(True)
     except Exception:
         pass
+# Keep the pivots of moving parts. With a mesh-only selection glTF bakes
+# their world translations, so interpolation cuts across the rotation arc
+# during the shutter interval. Never pull in collection instances or geometry.
+pivots = set()
+if ANIM and animated:
+    for o in meshes:
+        if o.name not in animated:
+            continue
+        p = o.parent
+        while p and p not in pivots:
+            if (p.type == "EMPTY" and p.instance_type == "NONE"
+                    and p.name in vl.objects and not p.select_get()):
+                try:
+                    p.select_set(True)
+                    pivots.add(p)
+                except RuntimeError as e:
+                    note(f"cannot select pivot {p.name}: {e}")
+            p = p.parent
 glb = os.path.join(OUT, "scene.raw.glb")
 kw = dict(filepath=glb, export_format="GLB", use_selection=True, export_apply=True, export_texcoords=True,
           export_normals=True, export_materials="EXPORT", export_cameras=False, export_lights=False,
@@ -2708,6 +2726,10 @@ except TypeError as e:
     for k in ("export_image_quality", "export_optimize_animation_size", "export_animation_mode", "export_frame_step"):
         kw.pop(k, None)
     bpy.ops.export_scene.gltf(**kw)
+finally:
+    # A static preview needs only the original mesh selection.
+    for p in pivots:
+        p.select_set(False)
 note(f"scene.raw.glb {os.path.getsize(glb) / 1e6:.1f} MB")
 
 if PREVIEW > 0:
