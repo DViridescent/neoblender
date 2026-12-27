@@ -43,6 +43,7 @@ import numpy as np
 
 from planar import planar_materials  # noqa: E402
 from scatter import scattered_albedo, scattered_materials  # noqa: E402
+from scatter_seams import paired_edges, stitch  # noqa: E402
 
 T0 = time.time()
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -1964,10 +1965,39 @@ for k, objs in enumerate(pages):
     finally:
         proxy_done()
 
+
+def join_scattered_edges(objects, names, full, irr, maps):
+    """The same physical edge has two UV locations when the atlas cuts it."""
+    ids = {n: i + 1 for i, n in enumerate(maps["id_names"]) if n in names}
+
+    def read(items, key, width=1, dtype=np.int32):
+        values = np.empty(len(items) * width, dtype=dtype)
+        items.foreach_get(key, values)
+        return values.reshape(-1, width) if width > 1 else values
+
+    for obj in objects:
+        slots = np.array([ids.get(s.material.name, 0) if s.material else 0 for s in obj.material_slots])
+        mesh = obj.data
+        if not slots.any() or not mesh.polygons or len(mesh.corner_normals) != len(mesh.loops):
+            continue
+        index = read(mesh.polygons, "material_index")
+        materials = np.zeros(len(index), dtype=int)
+        valid = (index >= 0) & (index < len(slots))
+        materials[valid] = slots[index[valid]]
+        seams, owners = paired_edges(
+            read(mesh.loops, "edge_index"), read(mesh.loops, "vertex_index"), read(mesh.polygons, "loop_start"),
+            read(mesh.corner_normals, "vector", 3, np.float32),
+            read(mesh.uv_layers["nb_atlas"].uv, "vector", 2, np.float32), materials)
+        if len(seams):
+            stitch(full, irr, maps["sss"], maps["ids"], seams, owners)
+
+
 baked_scatter = set()
 if any(x is not None for x in page_lm):
     for k in range(len(pages)):
         if page_full[k] is not None and "sss" in page_maps[k]:
+            static = (o for o in pages[k] if o in lm_set)
+            join_scattered_edges(static, page_scatter[k], page_full[k], page_lm[k], page_maps[k])
             albedo, light, mask, tint = scattered_albedo(page_full[k], page_lm[k], page_maps[k]["sss"])
             page_maps[k]["base"][..., :3][mask] = albedo[mask]
             page_lm[k][mask] = light[mask]
