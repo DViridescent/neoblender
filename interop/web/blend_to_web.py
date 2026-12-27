@@ -962,7 +962,7 @@ def set_targets(img, objs):
     return added
 
 
-def bake(kind, img, objs, samples, pass_filter=None, normal_space="TANGENT", margin=MARGIN):
+def bake(kind, img, objs, samples, pass_filter=None, normal_space="TANGENT", margin=MARGIN, margin_type="EXTEND"):
     sc.cycles.samples = samples
     sc.cycles.use_denoising = False
     set_targets(img, objs)
@@ -970,7 +970,7 @@ def bake(kind, img, objs, samples, pass_filter=None, normal_space="TANGENT", mar
     for o in objs:
         o.select_set(True)
     vl.objects.active = objs[0]
-    kw = dict(type=kind, margin=margin, margin_type="EXTEND", use_clear=True, target="IMAGE_TEXTURES",
+    kw = dict(type=kind, margin=margin, margin_type=margin_type, use_clear=True, target="IMAGE_TEXTURES",
               uv_layer="nb_atlas")
     if pass_filter is not None:
         kw["pass_filter"] = pass_filter
@@ -1620,7 +1620,29 @@ class IdSwap:
     restore = MaskSwap.restore
 
 
-def bake_lightmap(proxy, tag, with_color, light=("DIRECT", "INDIRECT"), samples=LM_SAMPLES):
+def scattered_margin(objects, names):
+    """Can Cycles borrow padding from adjacent faces of the coloured diffuse pass?"""
+    # Cycles chooses one mode per bake. Keep independent padding if a
+    # scattering mesh has a material boundary or a split normal that
+    # neighbouring faces might carry across the cut.
+    if not names:
+        return "EXTEND"
+    for obj in objects:
+        slots = {s.material.name if s.material else None for s in obj.material_slots}
+        if not slots.intersection(names):
+            continue
+        mesh = obj.data
+        if len(slots) != 1 or mesh.has_custom_normals:
+            return "EXTEND"
+        for items, field, expected in ((mesh.polygons, "use_smooth", True), (mesh.edges, "use_edge_sharp", False)):
+            flags = np.empty(len(items), dtype=bool)
+            items.foreach_get(field, flags)
+            if (flags != expected).any():
+                return "EXTEND"
+    return "ADJACENT_FACES"
+
+
+def bake_lightmap(proxy, tag, with_color, light=("DIRECT", "INDIRECT"), samples=LM_SAMPLES, color_margin="EXTEND"):
     """Cycles' diffuse irradiance on one page (and, for subsurface pages, the coloured diffuse result)."""
     # One long GPU bake (a 4K atlas at hundreds of samples) can outlive the GPU watchdog and come back
     # black: bake in passes of about 200 million samples with different seeds and average them.
@@ -1641,7 +1663,8 @@ def bake_lightmap(proxy, tag, with_color, light=("DIRECT", "INDIRECT"), samples=
         # Cycles sometimes returns cleared pixels when baking again into an old image.
         img = new_image(f"nb_{key}{tag}_{i}_{seed}", True)
         try:
-            lost = bake("DIFFUSE", img, [proxy], count, jobs[key])
+            margin_type = color_margin if key == "full" else "EXTEND"
+            lost = bake("DIFFUSE", img, [proxy], count, jobs[key], margin_type=margin_type)
             part = pixels(img)
             if sc.cycles.device == "GPU" and (lost or not part.any()):
                 note(f"{key} pass {i}: {'GPU error' if lost else 'empty page'}")
@@ -1890,6 +1913,9 @@ page_sss = [bool(names) for names in page_scatter]
 for k, objs in enumerate(pages):
     if not any(o in lm_set for o in objs):
         continue
+    color_margin = scattered_margin(objs, page_scatter[k])
+    if page_sss[k]:
+        note(f"page {k}: scattered colour margin {color_margin}")
     proxy, proxy_done = bake_proxy(objs)
     # Joined into the proxy, a material's Object and Generated coordinates are the proxy's: the Monster's
     # softboxes, whose strength follows an object-space gradient, gave off almost nothing and the room baked at
@@ -1930,7 +1956,7 @@ for k, objs in enumerate(pages):
     coords = CoordSwap({sl.material for o in around + [proxy] for sl in o.material_slots if sl.material})
     through = Unseen([mats[n] for n in partly], "nb_unseen")
     try:
-        page_lm[k], page_full[k], normals = bake_lightmap(proxy, f"_{k}", page_sss[k])
+        page_lm[k], page_full[k], normals = bake_lightmap(proxy, f"_{k}", page_sss[k], color_margin=color_margin)
     finally:
         through.restore()
         coords.restore()
