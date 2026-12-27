@@ -14,7 +14,7 @@ Models, images and animations for AI agents and pipelines. One Rust CLI with MCP
 </p>
 
 <p align="center"><sub><a href="docs/images/readme/scenes/solstice.nb">Solstice</a> · rendered in NeoBlender at 1600 × 640, 96 spp · no external assets<br>
-Figures below the image come from <a href="docs/benchmarks/2026-12-27/README.md">separate tests</a> on a Mac mini M4 Pro, <a href="https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068">9474ce93</a> vs Blender 5.3.0. <a href="#cpu-rendering">Compare image quality</a>.</sub></p>
+Figures below the image come from <a href="docs/benchmarks/2026-12-27/README.md">separate tests</a> on a Mac mini M4 Pro, <a href="https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068">9474ce93</a> vs Blender 5.3.0. <a href="https://ycfadzbaog3jkkzv-pg.agentspace.page/#en">Compare the original frames</a>.</sub></p>
 
 ## Why NeoBlender
 
@@ -101,7 +101,7 @@ We ran **137 processes** on one 64 GB Mac mini M4 Pro. The tests compare [NeoBle
 
 **Look at the lens, the fan grille and the dial in the background.** Click either image for the original 800 × 600 PNG. Both engines used four render threads, AgX, a 128 samples-per-pixel cap, adaptive sampling at 0.01 and OIDN High with accurate prefiltering. Numbers are medians of two runs in reverse order. Memory is peak process RSS.
 
-**[Compare at 3× or 6×](docs/benchmarks/2026-12-27/compare.html)** · After cloning, open `docs/benchmarks/2026-12-27/compare.html` locally and drag the divider. GitHub shows the HTML source.
+**[Compare NeoBlender and Cycles online](https://ycfadzbaog3jkkzv-pg.agentspace.page/#en)**. Drag the divider and zoom in 3× or 6× to inspect details. To compare offline, clone the repository and open [compare.html](docs/benchmarks/2026-12-27/compare.html) in a browser.
 
 <table>
   <tr><th width="50%">NeoBlender</th><th width="50%">Cycles</th></tr>

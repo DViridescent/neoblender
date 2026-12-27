@@ -4,7 +4,7 @@
 
 这是首页数据的来源。2026 年 12 月 27 日，在一台 64 GB Mac mini M4 Pro（macOS 27.0.1）上，测试 [NeoBlender `9474ce93`](https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068) 的 release 构建和 Blender 5.3.0（`02f0899d78e3`）。下文只比较 CPU 静帧和脚本导出。
 
-**想自己看差异？** 点击下表任一档位查看 PNG。也可以把本目录和 `images/` 一起下载，在浏览器中本地打开 [compare.html](compare.html)，左右拖动分界线或放大查看金属边缘。GitHub 在线预览会显示 HTML 源码。
+**[在线对比三景原图](https://ycfadzbaog3jkkzv-pg.agentspace.page/#zh)**，拖动分界线看局部细节，或切换采样上限和误差参考图。点击下表的档位可查看单张 PNG。离线查看时，下载本目录（含 `images/`）并在浏览器里打开 [compare.html](compare.html)。
 
 ## 原始静帧与误差
 

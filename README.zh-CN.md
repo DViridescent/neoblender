@@ -14,7 +14,7 @@
 </p>
 
 <p align="center"><sub><a href="docs/images/readme/scenes/solstice.nb">《至日》场景源码</a> · NeoBlender 直接渲染 · 1600 × 640 · 96 spp · 无需外部素材<br>
-图下数据来自<a href="docs/benchmarks/2026-12-27/README.zh-CN.md">另外九项同机测试</a>，Mac mini M4 Pro，<a href="https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068">9474ce93</a> 对 Blender 5.3.0。<a href="#cpu-渲染">查看画质差异</a>。</sub></p>
+图下数据来自<a href="docs/benchmarks/2026-12-27/README.zh-CN.md">另外九项同机测试</a>，Mac mini M4 Pro，<a href="https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068">9474ce93</a> 对 Blender 5.3.0。<a href="https://ycfadzbaog3jkkzv-pg.agentspace.page/#zh">在线对比原图</a>。</sub></p>
 
 ## 为什么用 NeoBlender
 
@@ -101,7 +101,7 @@ neoblender bpy examples/05_bpy_compat.py --native-only --json --out out/part.glb
 
 **重点看镜片反光、风扇网罩和后排旋钮。** 点击任一图片就能查看 800 × 600 的原始 PNG。两边都用四个渲染线程、AgX、每像素最多 128 个样本、自适应阈值 0.01 和 OIDN 高质量降噪，预滤波为 Accurate。正反顺序各跑一次，取两次的中位数。内存为单进程峰值 RSS。
 
-**[放大 3 倍或 6 倍看细节](docs/benchmarks/2026-12-27/compare.html)** · 克隆仓库后在本地打开 `docs/benchmarks/2026-12-27/compare.html`，拖动分界线切换。GitHub 网页上显示的是 HTML 源码。
+**[在线对比 NeoBlender 与 Cycles](https://ycfadzbaog3jkkzv-pg.agentspace.page/#zh)**，拖动分界线切换两边的原图，放大 3 倍或 6 倍看细节。离线查看时，克隆仓库后用浏览器打开 [compare.html](docs/benchmarks/2026-12-27/compare.html)。
 
 <table>
   <tr><th width="50%">NeoBlender</th><th width="50%">Cycles</th></tr>

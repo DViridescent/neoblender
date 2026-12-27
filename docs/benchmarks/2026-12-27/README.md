@@ -4,7 +4,7 @@
 
 This is the source for the headline results. On December 27, 2026, we tested a release build of [NeoBlender `9474ce93`](https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068) and Blender 5.3.0 (`02f0899d78e3`) on one 64 GB Mac mini M4 Pro, macOS 27.0.1. The headline covers CPU stills and script exports.
 
-**Inspect the differences.** Click a setting for the PNG. For a draggable split view, download this directory including `images/` and open [compare.html](compare.html) locally in your browser. GitHub displays the source of the HTML file.
+**[Compare all three scenes online](https://ycfadzbaog3jkkzv-pg.agentspace.page/#en)**. Drag the divider, change the sample caps or switch the error reference. Click any setting below for its PNG. For offline use, download this directory including `images/` and open [compare.html](compare.html) in a browser.
 
 ## Stills and image error
 
