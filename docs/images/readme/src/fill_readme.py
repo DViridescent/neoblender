@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the numbers from results.json into README.md and README.zh-CN.md.
+"""Update the archived GPU tables in docs/images/readme/README*.md.
 
 usage: fill_readme.py <results.json> <repo root>
 
@@ -13,7 +13,7 @@ import sys
 
 from results_lib import geomean, load
 
-IMG = "docs/images/readme"
+IMG = "."
 BLOCKS = ("hero", "scoreboard", "compare", "records", "firstframe", "film", "suite-table", "records-table",
           "records-note", "why-inline", "scene-credits")
 
@@ -42,7 +42,7 @@ def picture(name, lang, alt, ext="svg"):
 
 def blocks(res, lang):
     zh = lang == "zh"
-    sep = "；" if zh else "; "
+    sep = "、" if zh else ", "
     end = "。" if zh else "."
     suite = res["suite"]
     passed = sorted([s for s in suite["scenes"] if s["x"] is not None], key=lambda s: -s["x"])
@@ -58,16 +58,17 @@ def blocks(res, lang):
 
     top = max(s["x"] for s in passed)
     split = res["hero"]["kind"] == "split"
-    alt = (f"NeoBlender 达到 Cycles 画质，最高快 {top:.1f} 倍。" if zh else
-           f"NeoBlender matches Cycles quality at up to {top:.1f}× the speed.")
+    alt = (f"NeoBlender 在本次测试中最快的场景达到 Cycles 的 {top:.1f} 倍速度。" if zh else
+           f"NeoBlender ran at {top:.1f}× Cycles speed on the fastest scene in this test.")
     if split:
         neo, cyc = sec(cmp_["neo_s"]), sec(cmp_["cycles_s"])
         alt += (f"{cmp_[lang]}，左侧 NeoBlender 用时 {neo}，右侧 Cycles 用时 {cyc}。" if zh else
                 f" {cmp_[lang]}. NeoBlender on the left took {neo}, Cycles on the right took {cyc}.")
     out["hero"] = f'<p align="center">\n  <img src="{IMG}/hero-{lang}.jpg" width="100%" alt="{alt}">\n</p>'
     if split:
-        note = ("计时结束后，横幅两侧使用了相同的降噪处理。" if zh else
-                "We applied the same denoising to both sides after timing.")
+        note = suite.get("timing_note", {}).get(lang) or (
+            "计时结束后，横幅两侧使用了相同的降噪处理。" if zh else
+            "We applied the same denoising to both sides after timing.")
         link = "查看降噪前的对比" if zh else "View before denoising"
         out["hero"] += f'\n\n<p align="center">{note} <a href="{IMG}/compare-{lang}.jpg">{link}</a></p>'
 
@@ -198,10 +199,10 @@ def fill(path, blk):
 
 def main():
     res = load(sys.argv[1], quiet=True)
-    root = sys.argv[2]
+    root = os.path.join(sys.argv[2], "docs", "images", "readme")
     fill(os.path.join(root, "README.md"), blocks(res, "en"))
     fill(os.path.join(root, "README.zh-CN.md"), blocks(res, "zh"))
-    print("filled README.md, README.zh-CN.md")
+    print("Updated GPU archive in", root)
 
 
 if __name__ == "__main__":
