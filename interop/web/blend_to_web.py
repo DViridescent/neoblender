@@ -2445,6 +2445,22 @@ if world["hdri"]:
     sky = {"file": "sky.jpg", "preview": "sky.preview.jpg"}
 
 # ------------------------------------------------------------------ lights, camera
+def area_record(light, matrix, position, target):
+    """The roll of a rectangular emitter determines which surfaces it can reach."""
+    scale = matrix.to_scale()
+    width = light.size * scale[0]
+    height = (light.size_y if light.shape in {"RECTANGLE", "ELLIPSE"} else light.size) * scale[1]
+    kind = {"type": "area", "position": position, "target": target}
+    # The viewer always tests occlusion. Rotating a shadowless fill behind
+    # an obstacle changes which rays get through even though Cycles lets
+    # them all through. Keep its previous orientation until the viewer
+    # supports shadowless lamps.
+    if light.use_shadow:
+        kind["up"] = list((matrix.to_3x3() @ Vector((0, 1, 0))).normalized())
+    kind["size"] = [width, height]
+    return kind
+
+
 lights = []
 portals_ = []
 for o in sc.objects:
@@ -2462,12 +2478,7 @@ for o in sc.objects:
     if L.type == "SUN":
         kind = {"type": "sun", "direction": list(fwd), "angle_deg": math.degrees(L.angle)}
     elif L.type == "AREA":
-        sx = L.size * mw.to_scale()[0]
-        sy = (L.size_y if L.shape in {"RECTANGLE", "ELLIPSE"} else L.size) * mw.to_scale()[1]
-        # `up`, the way size[1] runs: without it a rectangle turned about its own axis stood upright in the browser
-        # (Monster Under the Bed: a corner of one touched the footboard and burnt it out).
-        up = (mw.to_3x3() @ Vector((0, 1, 0))).normalized()
-        kind = {"type": "area", "position": pos, "target": tgt, "up": list(up), "size": [sx, sy]}
+        kind = area_record(L, mw, pos, tgt)
     elif L.type == "SPOT":
         kind = {"type": "spot", "position": pos, "target": tgt, "spot_deg": math.degrees(L.spot_size),
                 "blend": L.spot_blend}
