@@ -637,6 +637,13 @@ timeline(fps=24,start=0,end=47)
 - Studio views, filmstrips and Studio movies render the zoom with a
   pinhole camera. Use path tracing or a progressive preview to see depth
   of field. The Blender bridge writes lens and depth-of-field keyframes.
+  Cycles measures the aperture in Blender units. To keep framing and
+  depth of field consistent, the exported Blender camera displays the
+  authored f-number times metres per scene unit. For example, f/2.8 in a
+  millimetre scene appears as 0.0028. The camera data property
+  `neoblender_aperture_scale` records the multiplier for round trips.
+  Edit the physical f-number in the source scene or divide the Blender
+  value by this multiplier when reading the exported file.
 - GLB uses the first playback frame for its core projection. Viewers
   with `KHR_animation_pointer` support can animate perspective `yfov`.
   Camera motion and zoom are sampled at frame boundaries and authored
@@ -678,17 +685,44 @@ At frame 10 the CPU evaluates the camera and geometry at 10.0625,
 indices. The 12 paths per pixel cover half a frame. The default shutter
 is zero. Studio movies use an instantaneous pose.
 
-The CPU defaults to 4 steps and supports up to 64, capped by the number
-of samples. GPU sessions retain the 16-step limit. The CPU evaluates
-one pose at a time. More steps reduce visible bands on fast edges at
-the cost of more pose evaluations and scene preparation. For motion
-that spans many pixels, increase both the step count and the samples.
+Omit `--motion-steps` to spread the CPU sample budget across up to
+16 evenly spaced midpoints. The example then uses 12 poses at one
+sample each. This reduces repeated edges on fast rotors without
+adding paths. Extra poses cost more scene evaluations and preparation.
+Use `--motion-steps 4` to reproduce the previous timing pattern.
+The CPU evaluates one pose at a time and accepts up to 64 steps, capped
+by the sample count. GPU sessions still default to four and accept
+up to 16. In Rust, `VideoOptions::default().motion_steps` is now zero
+for automatic selection. Explicit CLI counts must remain positive.
+
 One step gives a sharp midpoint pose. A moving exposure uses fixed
 sampling. Even when the sample counts differ by one, each step receives
 the same time weight. The renderer mixes linear radiance and guide
 planes, then denoises, applies bloom and converts to display colour once.
 Haze and the visible sun follow the individual camera poses. A stationary
 exposure retains the ordinary still path and its sampling settings.
+
+**Default CPU movie denoising**
+
+When CPU tracing and CPU Open Image Denoise are available, a path-traced
+movie at 12–64 spp uses OIDN Balanced for pinhole cameras. This reduces
+isolated bright pixels along thin metal edges and reflections. Only the
+colour network changes. The normal and albedo inputs keep the fast
+prefilter setting. `details.denoiser` reports `oidn-balanced` on success.
+The extra filter work can increase frame time. If the library cannot
+run the network, the renderer retries the original OIDN plan.
+
+Finite-aperture shots retain the original profile. A different network
+can improve still-image error while increasing shimmer in blurred
+highlights. One open lens among the shutter samples is enough to keep
+the original profile for the whole exposure. Stills, sub-12-spp previews,
+the optional CPU temporal filter, and the higher-quality glass path at
+24 spp or more also keep their previous selection.
+
+To reproduce the previous fast network, use `NB_OIDN_QUALITY=fast`.
+Explicit `NB_DENOISER`, `NB_OIDN_DEVICE`, `NB_OIDN_PREFILTER` and
+`NB_OIDN_QUALITY` settings (or their `HB_` counterparts) take precedence.
+These controls are independent of shutter duration and motion steps.
 
 To render part of a shot, add `--mp4-range 17:28` to the command.
 This selects scene frames 17 to 28 inclusive. With a timeline that

@@ -220,7 +220,10 @@ fn settings(scene: &Scene, frame: &EvaluatedFrame, opts: &PathTraceOptions, back
         "agx_profile": crate::tonemap::agx_profile(opts.view),
         "exposure": opts.exposure,
         "seed": opts.seed,
+        "contour_revision": crate::denoiser::CONTOUR_REVISION,
         "adaptive": crate::adaptive::Adaptive::for_still(spp, denoise).map(|a| [a.threshold, a.min_samples as f32]),
+        "defocus_revision": (denoise && !background.is_transparent()
+            && cam.dof_fstop.is_some_and(|s| s > 0.)).then_some(crate::pathtracer::defocus::REVISION),
         "camera": [eye.x, eye.y, eye.z, target.x, target.y, target.z, up.x, up.y, up.z,
                    cam.fov_y_rad(aspect), cam.dof_fstop.unwrap_or(0.0), cam.dof_focus_dist.unwrap_or(0.0)],
         // Equal fields of view need not have the same aperture in scene
@@ -332,6 +335,12 @@ fn same_value(a: Option<&Value>, b: Option<&Value>) -> bool {
 /// Differences between the last render's settings and this render's (empty when they agree).
 fn setting_mismatches(last: &Value, now: &Value) -> Vec<String> {
     let mut out = Vec::new();
+    if last["device"] == "cpu"
+        && matches!(last["denoiser"].as_str(), Some("atrous" | "guided"))
+        && last["defocus_revision"] != now["defocus_revision"]
+    {
+        out.push("depth-of-field filter".to_string());
+    }
     for (key, what) in [
         ("width", "width"),
         ("height", "height"),
@@ -373,6 +382,9 @@ fn setting_mismatches(last: &Value, now: &Value) -> Vec<String> {
                 )
             });
         }
+    }
+    if last["device"] == "cpu" && last["denoiser"] == "guided" && last["contour_revision"] != now["contour_revision"] {
+        out.push("guided contour filter".to_string());
     }
     out
 }
@@ -574,7 +586,14 @@ pub fn render_over_with_background(
         .map_or(0, |l| crate::look::region_margin(l, w, h));
     let border = background.border(scene, denoise).saturating_add(look);
     let checks = adaptive_checks(opts.samples.max(1), denoise);
-    let margin = margin_for(&denoiser, checks).saturating_add(border);
+    let defocus = if !now["defocus_revision"].is_null() && matches!(denoiser.as_str(), "atrous" | "guided") {
+        crate::pathtracer::defocus::SUPPORT
+    } else {
+        0
+    };
+    let margin = margin_for(&denoiser, checks)
+        .saturating_add(defocus)
+        .saturating_add(border);
     let window = window_for(region, margin, w, h);
     let ropts = PathTraceOptions {
         window: Some(window),
@@ -709,6 +728,31 @@ mod tests {
             *v = (k as u32).wrapping_mul(2654435761).rotate_left(seed as u32) as u8;
         }
         i
+    }
+
+    #[test]
+    fn only_cpu_guided_records_depend_on_the_contour_filter() {
+        let now = json!({"contour_revision": crate::denoiser::CONTOUR_REVISION});
+        let mut old = json!({"device":"cpu","denoiser":"guided"});
+        assert_eq!(setting_mismatches(&old, &now), ["guided contour filter"]);
+        old["contour_revision"] = now["contour_revision"].clone();
+        assert!(setting_mismatches(&old, &now).is_empty());
+        for filter in ["atrous", "oidn", "none"] {
+            let untouched = json!({"device":"cpu","denoiser":filter});
+            assert!(setting_mismatches(&untouched, &now).is_empty());
+        }
+    }
+
+    #[test]
+    fn old_guided_lens_records_cannot_be_patched_across_filters() {
+        let old = json!({"device":"cpu","denoiser":"guided"});
+        let now = json!({"defocus_revision":crate::pathtracer::defocus::REVISION});
+        let previous = json!({"device":"cpu","denoiser":"atrous","defocus_revision":1});
+        assert_eq!(setting_mismatches(&previous, &now), ["depth-of-field filter"]);
+        assert_eq!(setting_mismatches(&old, &now), ["depth-of-field filter"]);
+        assert!(setting_mismatches(&old, &json!({"defocus_revision":null})).is_empty());
+        assert!(setting_mismatches(&json!({"device":"cpu","denoiser":"oidn"}), &now).is_empty());
+        assert!(setting_mismatches(&json!({"device":"metal","denoiser":"guided"}), &now).is_empty());
     }
 
     #[test]
