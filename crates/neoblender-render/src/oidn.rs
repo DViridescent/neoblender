@@ -11,6 +11,7 @@
 //! noisy guides. Explicit `NB_OIDN_QUALITY`, `NB_OIDN_PREFILTER` and `NB_DENOISER` controls
 //! take precedence. See docs/CPU_RENDERING.md for the size limits and fallbacks.
 
+mod cpu_bands;
 #[path = "still_band.rs"]
 mod still_band;
 mod tiles;
@@ -600,6 +601,7 @@ struct Plan {
     // The key always identifies the full frame. Only the device buffers
     // and filter descriptors are local to a window.
     tiles: Option<tiles::Layout>,
+    bands: Option<cpu_bands::Bands>,
     color: Handle,
     albedo: Option<Handle>,
     normal: Option<Handle>,
@@ -701,6 +703,8 @@ impl Plan {
             return None;
         }
         let (w, h) = tiles.as_ref().map_or((w, h), tiles::Layout::shape);
+        let bands = cpu_bands::Bands::new(kind, key, api.oidnSetFilterFloat.is_some());
+        let (w, h) = bands.map_or((w, h), cpu_bands::Bands::shape);
         let bytes = w * h * 12;
         let c = |s: &str| CString::new(s).unwrap();
         let (c_color, c_albedo, c_normal, c_output) = (c("color"), c("albedo"), c("normal"), c("output"));
@@ -718,6 +722,7 @@ impl Plan {
         let mut plan = Plan {
             key,
             tiles,
+            bands,
             color: new_buf()?,
             albedo: None,
             normal: None,
@@ -1243,6 +1248,39 @@ unsafe fn execute_full(
         (api.oidnWriteBuffer)(b, 0, len, p);
         check_device(api, dev)
     };
+    if let Some(bands) = plan.bands {
+        // Only CPU BalancedPrefilter plans use bands. These plans never
+        // cache relighting guides and always run all three networks.
+        let [alb, nrm, rgb] = plan.filters.as_slice() else {
+            return Err(PlanError::Unavailable);
+        };
+        let a = plan.albedo.ok_or(PlanError::Unavailable)?;
+        let n = plan.normal.ok_or(PlanError::Unavailable)?;
+        let passes = [(*alb, a), (*nrm, n), (*rgb, plan.output)];
+        // The device lock covers every synchronous call. Plan owns each
+        // buffer, sized by bands.shape(), including the two in-place guides.
+        let result = bands.execute(
+            (color, plan.color),
+            (albedo.ok_or(PlanError::Unavailable)?, a),
+            (normal.ok_or(PlanError::Unavailable)?, n),
+            write,
+            |index, block| {
+                let (filter, output) = passes[index];
+                (api.oidnExecuteFilter)(filter);
+                check_device(api, dev)?;
+                (api.oidnReadBuffer)(output, 0, std::mem::size_of_val(block), block.as_mut_ptr().cast());
+                check_device(api, dev)
+            },
+        );
+        if dbg {
+            eprintln!(
+                "oidn[cpu]: bands {:?} execute {:.1}ms",
+                bands.shape(),
+                t.elapsed().as_secs_f64() * 1000.
+            );
+        }
+        return result;
+    }
     write(plan.color, color)?;
     if !reuse {
         if let (Some(b), Some(a)) = (plan.albedo, albedo) {
