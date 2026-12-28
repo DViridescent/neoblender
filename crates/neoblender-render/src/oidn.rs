@@ -371,6 +371,39 @@ enum Guides {
     Joint,
     Clean,
 }
+
+// Limit OIDN's network scratch, not the film or the caller's buffers.
+// On a UHD CPU film the default can spend several GiB on intermediates.
+// OIDN handles tile overlap and exposure internally. Keep this decision
+// a function of the device and plan key so a cached plan cannot go stale.
+fn cpu_filter_budget_mb(kind: &str, key: Key) -> Option<i32> {
+    if kind != "cpu" {
+        return None;
+    }
+    match key {
+        (_, _, _, Guides::BalancedPrefilter, ..) => Some(768),
+        (w, h, _, Guides::Noisy | Guides::Prefilter, ..) if w.saturating_mul(h) >= 1536 * 1024 => Some(1024),
+        _ => None,
+    }
+}
+
+#[test]
+fn cpu_scratch_policy_is_independent_of_exposure_and_keeps_small_plans() {
+    let mut plan = (800, 600, 6, Guides::Prefilter, true, true, None);
+    assert_eq!(cpu_filter_budget_mb("cpu", plan), None);
+    plan.0 = 1920;
+    plan.1 = 1080;
+    assert_eq!(cpu_filter_budget_mb("cpu", plan), Some(1024));
+    plan.6 = Some(0.125f32.to_bits());
+    assert_eq!(cpu_filter_budget_mb("cpu", plan), Some(1024));
+    plan.3 = Guides::BalancedPrefilter;
+    assert_eq!(cpu_filter_budget_mb("cpu", plan), Some(768));
+    assert_eq!(cpu_filter_budget_mb("metal", plan), None);
+    plan = (3840, 2160, 4, Guides::Noisy, true, true, None);
+    assert_eq!(cpu_filter_budget_mb("cpu", plan), Some(1024));
+    assert_eq!(cpu_filter_budget_mb("metal", plan), None);
+}
+
 // Full-width diagnostic for textured stills with no compressible margins.
 // Preserve the original dimensions, radiance and exposure in the RT plan.
 fn full_joint(key: Key, policy: crate::pathtracer::OidnDevice, network: Option<&str>) -> Option<Key> {
@@ -704,11 +737,8 @@ impl Plan {
                 if level != 0 {
                     (api.oidnSetFilterInt)(f, c_quality.as_ptr(), level);
                 }
-                if kind == "cpu" && guides == Guides::BalancedPrefilter {
-                    // This is a per-filter scratch budget. OIDN can tile a
-                    // large still internally, preserving the guide support
-                    // and the frame's exposure. It does not cap process RSS.
-                    (api.oidnSetFilterInt)(f, c"maxMemoryMB".as_ptr(), 768);
+                if let Some(mb) = cpu_filter_budget_mb(kind, key) {
+                    (api.oidnSetFilterInt)(f, c"maxMemoryMB".as_ptr(), mb);
                 }
             };
             for (name, buf, normal) in [(&c_albedo, plan.albedo, false), (&c_normal, plan.normal, true)] {

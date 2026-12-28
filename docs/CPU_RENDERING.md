@@ -155,6 +155,14 @@ the cost of extra time and memory. The library receives a 768 MB scratch
 budget per filter. Total process memory includes the scene, film and
 other buffers. Check `details.denoiser` in the JSON for the actual filter.
 
+For the other CPU OIDN profiles, colour and guide filters on images of
+at least 1,572,864 pixels each have a 1,024 MB scratch budget. OIDN can
+split the work into overlapping tiles to reduce peak memory. This can
+increase denoising time on large frames. The budget changes neither the
+sample count nor the requested network quality. Device memory, filters
+and buffers can have different lifetimes, so measure peak process RSS
+when sizing a render worker.
+
 The profile requires CPU OIDN. Its fallback is the regular OIDN plan.
 Set `NB_OIDN_QUALITY=fast` for the lighter colour pass with noisy guides.
 Explicit denoiser, quality and prefilter choices take precedence. The
