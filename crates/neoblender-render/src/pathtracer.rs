@@ -55,7 +55,7 @@ mod glass_flux;
 mod layer_mean;
 mod preview;
 use cpu_lightmix::{Emitter, Record};
-pub use preview::{CpuPreview, PreviewCamera, PreviewFilter};
+pub use preview::{CpuPreview, PreviewBands, PreviewCamera, PreviewFilter};
 
 // Read once per process, just like Metal pipeline specialization. Controls
 // deliberately stay separate so a clamp ablation keeps identical filtering.

@@ -79,6 +79,36 @@ export interface PreviewOptions {
   denoise?: PreviewDenoise;
 }
 
+/** One fixed camera and sample count. Each worker owns its scene. Only the collector keeps a full film. */
+export interface ParallelPreviewOptions extends PreviewOptions, DisplayOptions {
+  /** Number of isolated workers, 1–8. Defaults to 2. */
+  workers?: number;
+  /** Samples per pixel. Defaults to 1. */
+  samples?: number;
+  /** Compiled full build. By default load the package module once per job. */
+  module?: WebAssembly.Module;
+  /** Display LUT in the collector. Omit to use the analytic AgX fit. */
+  agxLut?: string | Uint8Array | null;
+  signal?: AbortSignal;
+  /** Zero after setup, then assembled rows and full height. Final filtering follows the last row. */
+  onProgress?: (completedRows: number, height: number) => void;
+}
+
+/** Path-trace a self-contained .nb script in workers, resolve once and return RGBA8.
+ * Does not require init() or inherit this thread's LUT. */
+export function renderPreviewParallel(source: string, options?: ParallelPreviewOptions): Promise<Uint8Array>;
+
+export interface PreviewPool {
+  /** One job at a time. Pass a lower worker count to use part of the pool.
+   * Aborting a job or a worker failure closes the entire pool. */
+  render(source: string, options?: Omit<ParallelPreviewOptions, 'module'>): Promise<Uint8Array>;
+  /** Stop in-flight work and release every worker. Safe to repeat. */
+  close(): Promise<void>;
+}
+
+/** Compile once and start a reusable group. Call close() in a finally block. */
+export function createPreviewPool(options?: Pick<ParallelPreviewOptions, 'workers' | 'module' | 'signal'>): Promise<PreviewPool>;
+
 export interface DisplayOptions {
   look?: DisplayLook;
   exposure?: number;

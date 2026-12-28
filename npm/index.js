@@ -362,6 +362,60 @@ class LightMix {
   }
 }
 
+function workerCount(n, limit = 8) {
+  uint(n, 'workers', 1);
+  if (n > limit) throw new RangeError('this preview supports at most ' + limit + ' workers');
+  return n;
+}
+
+function workerOptions(source, options, limit, fallback) {
+  if (typeof source !== 'string') throw new TypeError('preview source must be a string');
+  const { width = 800, height = 600, workers = fallback, samples = 1, signal, onProgress } = options;
+  rasterSize(width, height, options.denoise ? 98 : 24, 36);
+  uint(samples, 'samples', 1);
+  workerCount(workers, limit);
+  if (onProgress !== undefined && typeof onProgress !== 'function') {
+    throw new TypeError('onProgress must be a function');
+  }
+  signal?.throwIfAborted();
+  return { ...options, width, height, workers, samples };
+}
+
+async function startPool({ workers, module, signal }) {
+  if (module !== undefined && !(module instanceof WebAssembly.Module)) {
+    throw new TypeError('module must be a compiled WebAssembly.Module');
+  }
+  signal?.throwIfAborted();
+  const parallel = await import('./parallel.js');
+  return parallel.create({ workers, module, signal });
+}
+
+/** Render once in isolated workers. Does not change the calling thread's
+ * sessions, display LUT or initialized module. Always releases the workers. */
+export async function renderPreviewParallel(source, { module, ...options } = {}) {
+  const job = workerOptions(source, options, 8, 2);
+  const workers = Math.min(job.workers, job.height);
+  const pool = await startPool({ workers, module, signal: job.signal });
+  try {
+    return await pool.render(source, job);
+  } finally {
+    await pool.close();
+  }
+}
+
+/** Keep a compiled worker group across independent previews. Each job
+ * starts with a fresh scene and film. Close the pool when done. */
+export async function createPreviewPool({ workers = 2, module, signal } = {}) {
+  const pool = await startPool({ workers: workerCount(workers), module, signal });
+  return {
+    async render(source, options = {}) {
+      if (options.module !== undefined) throw new TypeError('provide module when creating the pool');
+      return pool.render(source, workerOptions(source, options, workers, workers));
+    },
+    close: pool.close,
+  };
+}
+
 class Preview {
   constructor(inner, grade) {
     this._preview = inner;
@@ -463,6 +517,16 @@ class Preview {
       throw new RangeError('fstop must be finite, at least 0.1 and representable as f32');
     }
     return call(() => p.setFocus(distance, fstop));
+  }
+  // The wasm-bindgen move leaves no live handle in the wrapper until
+  // all rows are present. Keep the same wrapper for its scene grade.
+  _beginBands(samples) {
+    const p = this._live();
+    this._preview = null;
+    return call(() => p.intoBands(samples));
+  }
+  _finishBands(film) {
+    this._preview = call(() => film.finish());
   }
   step(maxPixels) {
     const p = this._live();
@@ -675,7 +739,10 @@ export class Scene {
   }
 
   /** Snapshot the scene. Later scene edits and display changes leave the sample sums intact. */
-  createPreview({ width = 800, height = 600, frame, maxBounces = 12, seed = 42, denoise = false, glassSamples, transparent = false, contactShadow } = {}) {
+  createPreview(options = {}) {
+    return this._createPreview(options);
+  }
+  _createPreview({ width = 800, height = 600, frame, maxBounces = 12, seed = 42, denoise = false, glassSamples, transparent = false, contactShadow }, peerSamples) {
     if (contactShadow !== undefined) throw new RangeError('contactShadow requires renderPathtrace');
     if (transparent !== false) throw new RangeError('transparent requires renderPathtrace');
     if (glassSamples !== undefined) throw new RangeError('glassSamples requires renderPathtrace or captureLightMix');
@@ -689,6 +756,9 @@ export class Scene {
     uint(seed, 'seed');
     frameNumber(frame);
     const mode = previewFilter(denoise);
+    if (peerSamples !== undefined) {
+      return call(() => this._s.createPreviewWorker(width, height, frame, maxBounces, seed, mode !== 'off', peerSamples));
+    }
     const grade = this._display();
     const preview = new Preview(call(() => this._s.createPreview(width, height, frame, maxBounces, seed, mode !== 'off')), grade);
     try {

@@ -10,6 +10,9 @@
 
 use wasm_bindgen::prelude::*;
 
+#[cfg(feature = "pathtrace")]
+mod preview_bands;
+
 pub mod core {
     use neoblender_dsl::EditorSession;
     use neoblender_ir::{ExpectReport, SceneDiff, SceneSummary};

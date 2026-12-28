@@ -59,7 +59,7 @@ echo "portable GLB maps and bounds: ok"
 
 cat > use.mjs <<'EOF'
 import { readFileSync } from 'node:fs';
-import { agxProfile, setAgxLut, createTracer, evaluate, init, openLightMix, resolveSums, Scene, NeoBlenderError } from 'neoblender';
+import { agxProfile, setAgxLut, createTracer, evaluate, init, openLightMix, renderPreviewParallel, resolveSums, Scene, NeoBlenderError } from 'neoblender';
 const src = readFileSync('scene.hb', 'utf8');
 const r = await evaluate(src, { lint: true, glb: true, render: 'quad', svg: true, width: 160, height: 120 });
 if (!(r.glb.length > 0 && r.render.length > 0 && r.svg.length > 0 && r.lint)) throw new Error('evaluate output missing');
@@ -74,6 +74,8 @@ if (guided.step(33) !== 607 || guided.partialPixels !== 33) throw new Error('par
 guided.advance(2);
 if (guided.partialPixels !== 0) throw new Error('unfinished sample pass');
 const pixels = guided.rgba();
+const parallel = await renderPreviewParallel(src, { width: 32, height: 20, samples: 2, denoise: 'guided' });
+if (!Buffer.from(pixels).equals(Buffer.from(parallel))) throw new Error('packed worker pixels differ');
 guided.setDenoise(false);
 guided.setDenoise('guided');
 if (guided.samples !== 2 || !Buffer.from(pixels).equals(Buffer.from(guided.rgba()))) throw new Error('filter changed film');

@@ -615,6 +615,62 @@ image sizes before rendering. Memory for scene assets, the film and
 post-processing must still fit in the WebAssembly instance. Invalid
 numeric CLI arguments with `--json` report `error.code = "ARGUMENT"`.
 
+### Render a frame in parallel
+
+[Try the browser benchmark](https://mpwvuvxihur3fdwn-pg.agentspace.page/#en/relay/800/12/4).
+The full build can split a self-contained script across module workers in a
+browser or Node 18+. The UI thread passes messages and receives one RGBA8
+image. A single worker assembles all the linear samples, guides and lens
+data before filtering. This preserves the serial preview's sample order,
+exposure, bloom and focus across the entire frame.
+
+```js
+import { createPreviewPool, renderPreviewParallel } from 'neoblender';
+
+// A single image. The workers are closed before this resolves.
+const rgba = await renderPreviewParallel(source, {
+  workers: 4, width: 800, height: 600, samples: 12,
+  maxBounces: 5, seed: 120, denoise: 'guided', look: 'agx',
+});
+
+// For successive frames, load the workers once.
+const pool = await createPreviewPool({ workers: 4 });
+try {
+  for (const frame of [20, 21]) {
+    const pixels = await pool.render(source, {
+      frame, width: 800, height: 600, samples: 12, denoise: 'guided',
+      onProgress: (rows, height) => console.log(rows, height),
+    });
+    draw(pixels);
+  }
+} finally {
+  await pool.close();
+}
+```
+
+- The package loads and compiles its WASM once per pool. No `init()`,
+  shared memory or cross-origin isolation is required. Serve the ESM
+  package, including `parallel.js`, `preview-worker.js` and `pkg/`, from
+  the same origin. For a custom WASM URL, supply a compiled
+  `WebAssembly.Module` as `module` when creating the pool or one-shot job.
+- Use 1–8 workers (default 2) and at least 1 sample (default 1). Each
+  active worker rebuilds the scene. Only the collector stores a full film.
+  Larger scenes, small images or a cold network can favor fewer workers.
+  Pass a smaller `workers` value to a job to use part of a pool.
+- Supply the same camera, seed, display options and samples as
+  `scene.createPreview()` followed by `advance()` and `rgba()`. Pass
+  `agxLut` for a custom display cube. Each job starts fresh, with the
+  analytic AgX fit if no LUT is supplied. The caller's LUT stays local.
+- One render per pool at a time. The last progress callback precedes
+  final filtering. Pass an `AbortSignal` as `signal` to cancel. An
+  in-flight abort, worker failure or thrown progress callback terminates
+  the group. Call `close()` even if a job fails. For incremental samples
+  or camera edits on a retained scene, use the progressive preview above.
+
+Run `node bench/wasm_workers.mjs relay 3 800 12` from the repository root for
+a one-shot comparison. Each row includes worker setup and shutdown. The
+script reports the module hash and checks the RGBA bytes at each count.
+
 ### Viewers with their own meshes
 
 After `await init()`, `createTracer()` returns a lower-level renderer for

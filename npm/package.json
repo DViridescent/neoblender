@@ -21,6 +21,8 @@
   "files": [
     "index.js",
     "index.d.ts",
+    "parallel.js",
+    "preview-worker.js",
     "bin/neoblender.js",
     "pkg/neoblender_wasm.js",
     "pkg/neoblender_wasm.d.ts",
@@ -39,7 +41,7 @@
   "keywords": ["3d", "cad", "gltf", "glb", "wasm", "webassembly", "modeling", "agents", "blender"],
   "scripts": {
     "build": "scripts/build-wasm.sh",
-    "test": "node test/delivery.mjs && node test/progressive.mjs && node test/preview.mjs && node test/lightmix.mjs && node test/identity.mjs",
+    "test": "node test/delivery.mjs && node test/progressive.mjs && node test/preview.mjs && node test/parallel.mjs && node test/lightmix.mjs && node test/identity.mjs",
     "bench": "node test/bench.mjs",
     "test:pack": "test/pack_smoke.sh"
   }

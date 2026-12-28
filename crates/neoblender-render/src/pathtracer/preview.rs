@@ -1,6 +1,9 @@
 //! Progressive rendering of prepared geometry with an editable camera.
 use super::*;
 
+mod bands;
+pub use bands::PreviewBands;
+
 /// Display filter for a progressive film. Changing it preserves all samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PreviewFilter {
@@ -76,7 +79,23 @@ impl CpuPreview {
         seed: u32,
         denoise: bool,
     ) -> Result<Self, String> {
-        let count = Self::pixel_count(width, height)?;
+        Self::prepare::<true>(scene, frame, width, height, max_bounces, seed, denoise)
+    }
+
+    // An export-only worker always traces with full camera coordinates, but
+    // only needs scratch for one request. Keep partial storage private to
+    // PreviewBands, which cannot expose it as an ordinary preview.
+    fn prepare<const FULL: bool>(
+        scene: &Scene,
+        frame: &EvaluatedFrame,
+        width: u32,
+        height: u32,
+        max_bounces: u32,
+        seed: u32,
+        denoise: bool,
+    ) -> Result<Self, String> {
+        let full_count = Self::pixel_count(width, height)?;
+        let count = if FULL { full_count } else { width as usize };
         let denoise = denoise && width >= 4 && height >= 4;
         let opts = PathTraceOptions {
             width,
@@ -92,7 +111,11 @@ impl CpuPreview {
         prepare_cpu_tables(&ctx);
         let win = Window::full(width, height);
         let atmosphere = crate::haze::CameraAtmosphere::of(scene);
-        let post = atmosphere.project(&ctx.env, ctx.cpu_tree().tree(), &rays, win);
+        let post = if FULL {
+            atmosphere.project(&ctx.env, ctx.cpu_tree().tree(), &rays, win)
+        } else {
+            None
+        };
         let cam = CpuCam::from_rays(win, &rays, aperture, focus);
         let (eye, target, up, optics) = resolve_camera(scene, frame, width as f64 / height as f64, None);
         let camera = PreviewCamera {
@@ -106,14 +129,19 @@ impl CpuPreview {
         let ideal = ideal_guide_samples(&ctx.mats, mode);
         // A fresh render can reload external assets. Only promise the same
         // result when every surface and the world belong to this snapshot.
-        let timeline = if scene.external_blends.is_empty() && crate::video::stable_movie_inputs(scene) {
+        let timeline = if FULL && scene.external_blends.is_empty() && crate::video::stable_movie_inputs(scene) {
             neoblender_kernel::StaticSceneCamera::new(scene, frame)
         } else {
             None
         };
         Ok(Self {
             world: cpu_film::WorldTiles::new(&ctx, &cam, mode),
-            lens: defocus::Film::new(&cam, denoise),
+            lens: if FULL {
+                defocus::Film::new(&cam, denoise)
+            } else {
+                let row = CpuCam::from_rays(Window { h: 1, ..win }, &rays, aperture, focus);
+                defocus::Film::new(&row, denoise)
+            },
             ctx,
             cam,
             frame: frame.frame,
@@ -480,20 +508,22 @@ impl CpuPreview {
     }
 
     fn trace_range(&mut self, pixels: std::ops::Range<usize>, start: u32, end: u32) {
+        // Advance the shared solid-world sum just once per sample pass.
+        if pixels.start == 0 {
+            if let Some(world) = &mut self.world {
+                world.advance::<false>(start..end);
+            }
+        }
+        self.trace_pixels(pixels.start, pixels, start, end);
+    }
+
+    fn trace_pixels(&mut self, begin: usize, pixels: std::ops::Range<usize>, start: u32, end: u32) {
         self.resolved = [None, None, None];
         let fixed = &self.fixed;
         let (cam, ctx, mode, seed) = (&self.cam, &self.ctx, self.mode, self.opts.seed as u32);
         let trace = CpuTrace::new(ctx);
         let span = cam.work_span();
         let chunks = pixels.len().div_ceil(span);
-        let begin = pixels.start;
-        // Each partial pass can span many step() calls. Advance the
-        // shared solid-world sum once, when the first pixel starts it.
-        if begin == 0 {
-            if let Some(world) = &mut self.world {
-                world.advance::<false>(start..end);
-            }
-        }
         let world = self.world.as_ref();
         self.color[pixels.clone()]
             .par_chunks_mut(span)

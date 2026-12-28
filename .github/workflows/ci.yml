@@ -58,6 +58,7 @@ jobs:
           node npm/test/images.mjs
           node npm/test/progressive.mjs
           node npm/test/preview.mjs
+          node npm/test/parallel.mjs
           node npm/test/lightmix.mjs
           npm/scripts/build-wasm.sh
       - name: Exercise the JS API and install the local tarball offline
@@ -66,6 +67,7 @@ jobs:
           node npm/test/images.mjs
           node npm/test/progressive.mjs
           node npm/test/preview.mjs
+          node npm/test/parallel.mjs
           node npm/test/lightmix.mjs
           npm/test/pack_smoke.sh
       - name: Check out the exact PR base for pixel comparisons
