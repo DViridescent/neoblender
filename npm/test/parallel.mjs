@@ -2,7 +2,7 @@
 // must not pick up unrelated caller display settings or miss image rows.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { init, features, createPreviewPool, NeoBlenderError, renderPreviewParallel, Scene } from '../index.js';
+import { init, features, createPreviewPool, NeoBlenderError, renderPreviewParallel, Scene, setAgxLut } from '../index.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const source = read('../../examples/02_studio_product_turntable.nb') + '\nlook("cinema")';
@@ -93,6 +93,23 @@ try {
   for (const [script, settings] of cases.slice(0, 4).reverse()) {
     const opts = { ...film, ...settings };
     assert.deepEqual(await pool.render(script, opts), serial(script, opts));
+  }
+  // The collector must reset a per-job cube on a subsequent ungraded
+  // render. The calling session must also retain its own independent LUT.
+  const grade = { ...film, look: 'agx', workers: 2 };
+  const plain = serial(source, grade);
+  const green = 'LUT_3D_SIZE 2\n' + '0 1 0\n'.repeat(8);
+  try {
+    setAgxLut(green);
+    const expected = serial(source, grade);
+    assert.notDeepEqual(expected, plain);
+    const lut = new TextEncoder().encode(green);
+    assert.deepEqual(await pool.render(source, { ...grade, agxLut: lut }), expected);
+    assert.equal(lut.length, green.length);
+    assert.deepEqual(await pool.render(source, { ...grade, workers: 1 }), plain);
+    assert.deepEqual(serial(source, grade), expected);
+  } finally {
+    setAgxLut(null);
   }
   const passive = new AbortController();
   passive.abort();
