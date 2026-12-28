@@ -43,9 +43,8 @@ strip = true
 panic = "abort"
 
 # Profiles for the WebAssembly build only (`--profile wasm-release` / `wasm-min`, see npm/scripts/build-wasm.sh);
-# native builds keep `release` above. Optimisation level and LTO do not change float results (no fast-math),
-# so outputs stay byte-identical (checked by npm/test/identity.mjs).
-# opt-level "s" is the measured sweet spot: 0.92 MB raw vs 0.84 MB for "z", but ~1.5x faster rendering.
+# native builds keep `release` above. Check exports with npm/test/identity.mjs and
+# compare raw and filtered previews with bench/wasm_preview_ab.mjs --identical.
 [profile.wasm-release]
 inherits = "release"
 opt-level = "s"
@@ -53,7 +52,16 @@ lto = "fat"
 # wasm-bindgen reads the `target_features` custom section; wasm-opt strips everything afterwards.
 strip = false
 
+# Keep the script and export code small, but optimise the inner loops
+# that run for each ray. See docs/benchmarks/2026-12-28 for the trade-off.
+[profile.wasm-release.package.neoblender-render]
+opt-level = 3
+
 # Smallest binary (opt-level "z").
 [profile.wasm-min]
 inherits = "wasm-release"
+opt-level = "z"
+
+# Package overrides are inherited too.
+[profile.wasm-min.package.neoblender-render]
 opt-level = "z"

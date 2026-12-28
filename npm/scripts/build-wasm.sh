@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build crates/neoblender-wasm for wasm32 and generate npm/pkg/ (JS glue + .wasm).
-#   npm/scripts/build-wasm.sh            # profile wasm-release (opt-level s, fat LTO) + wasm-opt -Oz
-#   PROFILE=wasm-min npm/scripts/build-wasm.sh   # smallest (opt-level z), ~1.5x slower rendering
+#   npm/scripts/build-wasm.sh            # wasm-release (s, renderer 3, fat LTO) + wasm-opt -Oz
+#   PROFILE=wasm-min npm/scripts/build-wasm.sh   # smallest (opt-level z throughout)
 #   PROFILE=release npm/scripts/build-wasm.sh   # workspace release profile instead
 #   FEATURES=--no-default-features ...   # drop the path tracer
 # Needs: rustup target wasm32-unknown-unknown, wasm-bindgen-cli matching the crate's wasm-bindgen
