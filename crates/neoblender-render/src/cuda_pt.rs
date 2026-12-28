@@ -1217,7 +1217,7 @@ struct Packed {
     objinv: Vec<[f32; 4]>,
     lights: Vec<LightG>,
     meshl: Vec<MeshL>,
-    verts: [Vec<f32>; 2],
+    verts: [Vec<[f32; 9]>; 2],
     prim_to_tri: Vec<u32>,
     /// Scene triangle -> (group, index within the group).
     tri_to_slot: Vec<(u8, u32)>,
@@ -1267,7 +1267,12 @@ fn guide_samples(ctx: &Ctx) -> u32 {
 }
 
 fn pack_contacts(ctx: &Ctx) -> ContactPack {
-    if neoblender_ir::envvar::var("CONTACTS").is_ok_and(|v| v == "0") {
+    if !ctx
+        .mats
+        .iter()
+        .any(|m| m.m.transmission > 1e-5 && m.m.thickness != Some(0.))
+        || neoblender_ir::envvar::var("CONTACTS").is_ok_and(|v| v == "0")
+    {
         return ContactPack::default();
     }
     // Same dielectric predicate as Ctx::contact_pairs (pathtracer.rs).
@@ -1336,32 +1341,58 @@ fn mesh_lights(ls: &LightSet) -> Vec<MeshL> {
         .collect()
 }
 
-fn pack(ctx: &Ctx) -> Packed {
+fn pack(ctx: &Ctx, refittable: bool) -> Packed {
+    use rayon::prelude::*;
     let tris = &ctx.tris;
     let mats: Vec<MatG> = ctx.mats.iter().map(mat_g).collect();
     let objinv: Vec<[f32; 4]> = ctx.obj_inv.iter().flat_map(|m| m.iter().copied()).collect();
     let ls = &ctx.lights;
     let lights: Vec<LightG> = ls.analytic.iter().map(light_g).collect();
     let meshl = mesh_lights(ls);
-    let mut verts: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
-    let mut ids: [Vec<u32>; 2] = [Vec::new(), Vec::new()];
-    let mut tri_to_slot = Vec::with_capacity(tris.len());
-    for (i, t) in tris.iter().enumerate() {
-        let k = mat_transparent(&ctx.mats[t.mat_idx as usize]) as usize;
-        tri_to_slot.push((k as u8, ids[k].len() as u32));
-        verts[k].extend_from_slice(&tri_verts(t));
-        ids[k].push(i as u32);
-    }
-    let prim_to_tri: Vec<u32> = ids[0].iter().chain(ids[1].iter()).copied().collect();
+    let parallel = tris.len() >= 65536 && rayon::current_num_threads() > 1;
+    let (tri_g, tri_v) = if parallel {
+        tris.par_iter().with_min_len(4096).map(|t| (tri_g(t), tri_v(t))).unzip()
+    } else {
+        (tris.iter().map(tri_g).collect(), tris.iter().map(tri_v).collect())
+    };
+
+    // Stills never consult the reverse refit map. With only opaque materials
+    // the acceleration structure also uses the original triangle order.
+    let mut tri_to_slot = Vec::new();
+    let mut verts = [Vec::new(), Vec::new()];
+    let prim_to_tri = if !refittable && !ctx.mats.iter().any(mat_transparent) {
+        verts[0] = if parallel {
+            tris.par_iter().with_min_len(4096).map(tri_verts).collect()
+        } else {
+            tris.iter().map(tri_verts).collect()
+        };
+        (0..tris.len() as u32).collect()
+    } else {
+        let mut ids = [Vec::new(), Vec::new()];
+        if refittable {
+            tri_to_slot.reserve(tris.len());
+        }
+        for (i, t) in tris.iter().enumerate() {
+            let k = mat_transparent(&ctx.mats[t.mat_idx as usize]) as usize;
+            if refittable {
+                tri_to_slot.push((k as u8, ids[k].len() as u32));
+            }
+            verts[k].push(tri_verts(t));
+            ids[k].push(i as u32);
+        }
+        let [mut opaque, transparent] = ids;
+        opaque.extend(transparent);
+        opaque
+    };
     Packed {
-        tri_g: tris.iter().map(tri_g).collect(),
-        tri_v: tris.iter().map(tri_v).collect(),
+        tri_g,
+        tri_v,
         mats,
         objinv,
         lights,
         meshl,
-        n_opaque: ids[0].len() as u32,
-        n_transp: ids[1].len() as u32,
+        n_opaque: verts[0].len() as u32,
+        n_transp: verts[1].len() as u32,
         verts,
         prim_to_tri,
         tri_to_slot,
@@ -1397,7 +1428,7 @@ fn create_scene(ctx: &Ctx, pk: &Packed, allow_update: bool) -> Result<(Scene, f6
         n_tri_to_mesh: ls.tri_to_mesh.len() as u32,
         prim_to_tri: pk.prim_to_tri.as_ptr(),
         n_prim_to_tri: pk.prim_to_tri.len() as u32,
-        verts: [pk.verts[0].as_ptr(), pk.verts[1].as_ptr()],
+        verts: [pk.verts[0].as_ptr().cast(), pk.verts[1].as_ptr().cast()],
         n_group_tris: [pk.n_opaque, pk.n_transp],
         env_px: env_px.as_ptr() as *const f32,
         n_env_px: env_px.len() as u32,
@@ -1594,7 +1625,7 @@ pub(crate) fn render(
     });
     if !hit {
         *guard = None;
-        let pk = pack(ctx);
+        let pk = pack(ctx, false);
         let (scene, build_ms) = create_scene(ctx, &pk, false)?;
         if dbg {
             eprintln!("hb: cuda AS build {build_ms:7.2} ms ({} tris)", pk.tri_g.len());
@@ -1838,7 +1869,7 @@ impl GpuAnimSession {
         if ctx.tris.is_empty() {
             return Err("empty scene".into());
         }
-        let pk = pack(ctx);
+        let pk = pack(ctx, true);
         let (scene, build_ms) = create_scene(ctx, &pk, true)?;
         let ls = &ctx.lights;
         let env = &ctx.env;

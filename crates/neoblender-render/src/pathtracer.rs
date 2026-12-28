@@ -992,19 +992,25 @@ fn scene_radius_from_tris(tris: &[PackedTri]) -> f32 {
     if tris.is_empty() {
         return 5.0;
     }
-    let mut bmin = [f32::INFINITY; 3];
-    let mut bmax = [f32::NEG_INFINITY; 3];
-    for t in tris {
-        let (mn, mx) = t.aabb();
+    type Bounds = ([f32; 3], [f32; 3]);
+    let empty = || ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    let merge = |(mut lo, mut hi): Bounds, (mn, mx): Bounds| {
         for k in 0..3 {
-            if mn[k] < bmin[k] {
-                bmin[k] = mn[k];
+            if mn[k] < lo[k] {
+                lo[k] = mn[k];
             }
-            if mx[k] > bmax[k] {
-                bmax[k] = mx[k];
+            if mx[k] > hi[k] {
+                hi[k] = mx[k];
             }
         }
-    }
+        (lo, hi)
+    };
+    let bounds = |part: &[PackedTri]| part.iter().map(PackedTri::aabb).fold(empty(), merge);
+    let (bmin, bmax) = if tris.len() >= 65536 && !cfg!(target_arch = "wasm32") && rayon::current_num_threads() > 1 {
+        tris.par_chunks(8192).map(bounds).reduce(empty, merge)
+    } else {
+        bounds(tris)
+    };
     0.5 * len(sub(bmax, bmin)).max(1.0)
 }
 
