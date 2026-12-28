@@ -235,6 +235,11 @@ fn settings(scene: &Scene, frame: &EvaluatedFrame, opts: &PathTraceOptions, back
         "agx_profile": crate::tonemap::agx_profile(opts.view),
         "exposure": opts.exposure,
         "seed": opts.seed,
+        // Old CPU records predate receiver-dependent emitter selection.
+        // The complete light table is only built after this cache check.
+        "panel_sampling": (scene.lights.iter().filter(|l| l.energy > 0. &&
+            matches!(l.kind, neoblender_ir::LightKind::Area { .. })).nth(1).is_some()
+            && !crate::pathtracer::physics_reference()).then_some(1),
         "contour_revision": crate::denoiser::CONTOUR_REVISION,
         "adaptive": crate::adaptive::Adaptive::for_still(spp, denoise).map(|a| [a.threshold, a.min_samples as f32]),
         "defocus_revision": (denoise && !background.is_transparent()
@@ -350,6 +355,9 @@ fn same_value(a: Option<&Value>, b: Option<&Value>) -> bool {
 /// Differences between the last render's settings and this render's (empty when they agree).
 fn setting_mismatches(last: &Value, now: &Value) -> Vec<String> {
     let mut out = Vec::new();
+    if last["device"] == "cpu" && last["panel_sampling"] != now["panel_sampling"] {
+        out.push("area light sampling".to_string());
+    }
     if last["device"] == "cpu"
         && matches!(last["denoiser"].as_str(), Some("atrous" | "guided"))
         && last["defocus_revision"] != now["defocus_revision"]
@@ -745,6 +753,16 @@ mod tests {
             *v = (k as u32).wrapping_mul(2654435761).rotate_left(seed as u32) as u8;
         }
         i
+    }
+
+    #[test]
+    fn only_changed_cpu_panel_sampling_invalidates_a_record() {
+        let old = json!({"device": "cpu"});
+        let now = json!({"device": "cpu", "panel_sampling": 1});
+        assert_eq!(setting_mismatches(&old, &now), ["area light sampling"]);
+        assert!(setting_mismatches(&now, &now).is_empty());
+        assert!(setting_mismatches(&old, &json!({"panel_sampling": null})).is_empty());
+        assert!(setting_mismatches(&json!({"device": "metal"}), &now).is_empty());
     }
 
     #[test]

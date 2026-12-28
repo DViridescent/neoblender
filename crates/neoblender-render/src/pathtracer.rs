@@ -43,6 +43,7 @@ mod cpu_emitters;
 mod cpu_film;
 mod cpu_lightmix;
 pub use cpu_film::{ContactShadow, FilmBackground};
+mod cpu_panels;
 mod cpu_samples;
 mod cpu_shutter;
 pub use cpu_shutter::CameraSequence;
@@ -789,6 +790,7 @@ pub(crate) struct LightSet {
     flat_lights: bool,
     opaque_shadows: bool,
     cpu_emitters: cpu_emitters::Index,
+    panels: Vec<cpu_panels::Panel>,
     // Normal and plane distance of one mirror, a proposal only. Visibility,
     // actual materials, finite extent and multiple hits stay in the tracer.
     pub(crate) mirror_plane: [f32; 4],
@@ -1433,6 +1435,7 @@ fn build_light_table(
         flat_lights,
         opaque_shadows: mats.iter().all(MatInfo::opaque_shadow),
         cpu_emitters: cpu_emitters::Index::build(&analytic),
+        panels: cpu_panels::collect(&analytic, n, flat_lights || physics_reference()),
         mirror_plane,
         analytic,
         mesh,
@@ -1811,7 +1814,19 @@ fn sample_light(
     p: [f32; 3],
     u: [f32; 4],
 ) -> Option<LightSample> {
-    let (idx, psel) = select_light(ls, p, u[0])?;
+    let selection = select_light(ls, p, u[0])?;
+    sample_emitter(ls, env, tris, mats, p, u, selection)
+}
+
+fn sample_emitter(
+    ls: &LightSet,
+    env: &EnvMap,
+    tris: &[PackedTri],
+    mats: &[MatInfo],
+    p: [f32; 3],
+    u: [f32; 4],
+    (idx, psel): (usize, f32),
+) -> Option<LightSample> {
     if Some(idx) == ls.env_entry {
         // The world has no mesh triangle to select. Use the remaining
         // scrambled Sobol dimension to resolve the alias threshold.
@@ -2082,6 +2097,10 @@ fn is_delta_guide(l: &Lobe) -> bool {
     l.kind != LobeKind::Diffuse && l.intrinsic <= GUIDE_ROUGHNESS * GUIDE_ROUGHNESS
 }
 
+// Reuse one RGB identity. Some AArch64 targets lower a repeated array
+// expression inside each bounce to a memset_pattern16 call for just 12 bytes.
+const UNIT_RGB: [f32; 3] = [1., 1., 1.];
+
 const MAX_LOBES: usize = 5;
 
 struct Closure {
@@ -2171,7 +2190,7 @@ fn build_closure_for_ray(
         c.emission = emission;
         return c;
     }
-    let mut w = [1.0f32; 3];
+    let mut w = UNIT_RGB;
     let rough = rough.clamp(0.0, 1.0);
     let alpha0 = rough * rough;
     let blur_alpha = |a: f32| a.max(blur);
@@ -2205,7 +2224,7 @@ fn build_closure_for_ray(
             (lerp(f0, 1.0, t.s_ior(ca, mu, COAT_IOR)), (0., 0.))
         };
         let em = if reciprocal {
-            [1.; 3]
+            UNIT_RGB
         } else {
             energy_multiplier(ca, mu, [fresnel_dielectric_fss(COAT_IOR); 3])
         };
@@ -2218,7 +2237,7 @@ fn build_closure_for_ray(
             intrinsic: ca,
             eta: COAT_IOR,
             f0: [f0; 3],
-            tint_t: [1.0; 3],
+            tint_t: UNIT_RGB,
             weight: mul(cw, em),
             sw: avg(cw) * albedo,
             albedo: scale(cw, albedo),
@@ -2253,7 +2272,7 @@ fn build_closure_for_ray(
             lerp(clamped_base[2], 1.0, 1.0 / 21.0),
         ];
         let em = if reciprocal {
-            [1.; 3]
+            UNIT_RGB
         } else {
             energy_multiplier(alpha0, mu, fss)
         };
@@ -2276,7 +2295,7 @@ fn build_closure_for_ray(
             intrinsic: alpha0,
             eta: 1.0,
             f0: clamped_base,
-            tint_t: [1.0; 3],
+            tint_t: UNIT_RGB,
             weight: mul(mw, em),
             sw: avg(mw) * avg(alb),
             albedo: mul(mw, alb),
@@ -2300,7 +2319,7 @@ fn build_closure_for_ray(
         }
         let eta = if backfacing { 1.0 / ior } else { ior };
         let em = if reciprocal || eta == 1.0 {
-            [1.; 3]
+            UNIT_RGB
         } else if directional {
             crate::microfacet::cycles_glass_multiplier(alpha0, mu, eta, tint_t)
         } else {
@@ -2335,7 +2354,7 @@ fn build_closure_for_ray(
     if caustics & 1 != 0 && (ior - 1.0).abs() > 1e-6 && maxc(w) > 0.0 {
         let f0 = f0_from_ior(ior);
         let em = if reciprocal {
-            [1.; 3]
+            UNIT_RGB
         } else {
             energy_multiplier(alpha0, mu, [fresnel_dielectric_fss(ior); 3])
         };
@@ -2365,7 +2384,7 @@ fn build_closure_for_ray(
             intrinsic: alpha0,
             eta: ior,
             f0: [f0; 3],
-            tint_t: [1.0; 3],
+            tint_t: UNIT_RGB,
             weight: mul(w, em),
             sw: avg(w) * layer,
             albedo: scale(w, escaped),
@@ -2388,7 +2407,7 @@ fn build_closure_for_ray(
             intrinsic: 1.0,
             eta: 1.0,
             f0: [0.0; 3],
-            tint_t: [1.0; 3],
+            tint_t: UNIT_RGB,
             weight: dw,
             incident_loss: (0., 0.),
             sw: avg(dw),
@@ -3846,7 +3865,7 @@ fn specular_guide(ctx: &Ctx, o0: [f32; 3], d0: [f32; 3], first: Option<Hit>) -> 
     let mut stack: Vec<Branch> = Vec::with_capacity(6);
     let mut o = o0;
     let mut d = d0;
-    let mut tp = [1.0f32; 3];
+    let mut tp = UNIT_RGB;
     let mut skip = u32::MAX;
     let mut contact: Option<u32> = None;
     let mut step = 0u32;
@@ -4474,7 +4493,7 @@ cam("hero",pos=(0,-4,0),target=(0,0,0),lens=45)
             mat_idx,
             obj_idx: 0,
         };
-        let render = |with_sheet| {
+        let render = |with_sheet, projected: bool| {
             let mut scene = neoblender_ir::Scene::new();
             scene.environment.preset = neoblender_ir::EnvPreset::Solid;
             scene.environment.strength = 0.;
@@ -4487,6 +4506,16 @@ cam("hero",pos=(0,-4,0),target=(0,0,0),lens=45)
                 },
                 color: [1.; 3],
                 energy: 2.,
+            });
+            scene.lights.push(neoblender_ir::Light {
+                id: "fill".into(),
+                kind: neoblender_ir::LightKind::Area {
+                    position: [3., 0., 3.],
+                    target: [0.; 3],
+                    size: [1., 1.5],
+                },
+                color: [1.; 3],
+                energy: 5.,
             });
             let mut recv = Material::preset("studio_clay");
             recv.base_color = [0.7; 3];
@@ -4508,7 +4537,8 @@ cam("hero",pos=(0,-4,0),target=(0,0,0),lens=45)
             }
             let bvh = Bvh::build(tris);
             let env = cached_env_map(&scene.environment);
-            let lights = build_lights(&scene, &bvh.tris, 2., &mats, &env);
+            let mut lights = build_lights(&scene, &bvh.tris, 2., &mats, &env);
+            lights.panels = cpu_panels::collect(&lights.analytic, lights.sel_pdf.len(), !projected);
             let ctx = Ctx {
                 tris: Vec::new(),
                 cpu_bvh: OnceLock::from(crate::bvh::CpuBvh::from(bvh)),
@@ -4555,9 +4585,11 @@ cam("hero",pos=(0,-4,0),target=(0,0,0),lens=45)
             }
             sum / 8192.
         };
-        let clear = render(false);
-        let with_sheet = render(true);
+        let clear = render(false, true);
+        let with_sheet = render(true, true);
+        let original = render(false, false);
         assert!(clear > 0.);
+        assert!((clear / original - 1.).abs() < 0.005, "{clear} vs {original}");
         assert!((with_sheet / clear - 1.).abs() < 0.002, "{clear} vs {with_sheet}");
     }
 
@@ -4812,7 +4844,7 @@ fn trace_recorded<const SPLIT: bool>(
         sharp_caustics: ctx.sharp_caustics,
         ..Default::default()
     };
-    let mut tp = [1.0f32; 3];
+    let mut tp = UNIT_RGB;
     let mut bounce: u32 = 0;
     let (mut n_diff, mut n_gloss, mut n_trans, mut n_transp) = (0u32, 0u32, 0u32, 0u32);
     let mut camera_ray = true;
@@ -4829,13 +4861,15 @@ fn trace_recorded<const SPLIT: bool>(
     let mut residual = None;
     let mut mis_pdf = 0.0f32;
     let mut mis_origin = o;
+    // Keep the discrete proposal across transparent passes, just like mis_origin.
+    let mut proposal = cpu_panels::Proposal::default();
     let mut min_ray_pdf = f32::MAX;
     let mut skip = u32::MAX;
     let mut contact_source = None;
     let mut terminate_next = false;
     let mut diffuse_ray = false;
     let mut aov_open = guides != CpuGuideMode::Off;
-    let mut aov_tp = [1.0f32; 3];
+    let mut aov_tp = UNIT_RGB;
     let mut path_len = 0.0f32;
     let mut raster_depth = None;
 
@@ -4868,7 +4902,7 @@ fn trace_recorded<const SPLIT: bool>(
                         if t < t_geo {
                             let hit = RectQuery::Hit(add(o, scale(d, t)));
                             let (_, pdf_sa) = rect_sample(mis_origin, *c, *u, *lu, *v, *lv, hit);
-                            let lp = pdf_sa * light_sel_pdf(&ctx.lights, mis_origin, li);
+                            let lp = pdf_sa * proposal.pdf(&ctx.lights, mis_origin, li);
                             let w = if mis_pdf > 0.0 {
                                 power_heuristic(mis_pdf, lp)
                             } else {
@@ -4879,7 +4913,7 @@ fn trace_recorded<const SPLIT: bool>(
                     }
                 } else if let Some(hit) = round_light_hit(l, o, d, mis_origin, t_geo) {
                     let w = if mis_pdf > 0.0 {
-                        power_heuristic(mis_pdf, hit.pdf * light_sel_pdf(&ctx.lights, mis_origin, li))
+                        power_heuristic(mis_pdf, hit.pdf * proposal.pdf(&ctx.lights, mis_origin, li))
                     } else {
                         1.0
                     };
@@ -5056,7 +5090,7 @@ fn trace_recorded<const SPLIT: bool>(
                 let (le, pdf) = ctx.env.eval_pdf(d);
                 (
                     le,
-                    power_heuristic(mis_pdf, pdf * light_sel_pdf(&ctx.lights, mis_origin, e)),
+                    power_heuristic(mis_pdf, pdf * proposal.pdf(&ctx.lights, mis_origin, e)),
                 )
             } else {
                 let le = if camera_ray {
@@ -5286,7 +5320,7 @@ fn trace_recorded<const SPLIT: bool>(
                     let pm = ml.pm;
                     let cos_l = dot(tri.geo_n, d).abs().max(1e-6);
                     let delta = sub(p, mis_origin);
-                    let lp = light_sel_pdf(&ctx.lights, mis_origin, me) * pm / ml.area * dot(delta, delta) / cos_l;
+                    let lp = proposal.pdf(&ctx.lights, mis_origin, me) * pm / ml.area * dot(delta, delta) / cos_l;
                     power_heuristic(mis_pdf, lp)
                 } else {
                     1.0
@@ -5360,7 +5394,10 @@ fn trace_recorded<const SPLIT: bool>(
         let light = if delta {
             None
         } else {
-            sample_light(&ctx.lights, &ctx.env, trace.tris, &ctx.mats, p, u_light)
+            let selected = proposal.draw(&ctx.lights, p, u_light[0], n, wi, &surf, mi.m.transmission);
+            selected.and_then(|selection| {
+                sample_emitter(&ctx.lights, &ctx.env, trace.tris, &ctx.mats, p, u_light, selection)
+            })
         };
         if let Some(ls) = light {
             if ls.pdf > 0.0 && !is_zero(ls.le) {
@@ -5380,7 +5417,7 @@ fn trace_recorded<const SPLIT: bool>(
                     let tr_med = if has_vol {
                         volume::transmit(medium, sigma_t, p, ls.dir, ls.dist)
                     } else {
-                        [1.; 3]
+                        UNIT_RGB
                     };
                     if maxc(tr_med) > 1e-6 {
                         let vis = shadow(
