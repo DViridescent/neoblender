@@ -1045,14 +1045,14 @@ impl AnimEmitters {
 
 // Keep the same material and environment snapshot as the resident GPU.
 // Texture pixels and the environment are reference counted.
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(any(test, target_os = "macos", feature = "cuda"))]
 pub(crate) struct AnimLightInputs {
     emitters: AnimEmitters,
     mats: Vec<MatInfo>,
     env: Arc<EnvMap>,
 }
 
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(any(test, target_os = "macos", feature = "cuda"))]
 impl AnimLightInputs {
     pub(crate) fn new(mats: &[MatInfo], env: &Arc<EnvMap>, visible_only: bool) -> Option<Self> {
         let emitters = AnimEmitters::new(mats, visible_only);
@@ -9219,7 +9219,8 @@ impl AnimSequenceRenderer {
         let w = width.max(1);
         let h = height.max(1);
         #[cfg_attr(not(any(target_os = "macos", feature = "cuda")), allow(unused_variables))]
-        let (inc, total_tris) = if device == RenderDevice::Cpu || !gpu_backend_available() {
+        #[cfg_attr(not(feature = "cuda"), allow(unused_mut))]
+        let (mut inc, total_tris) = if device == RenderDevice::Cpu || !gpu_backend_available() {
             // CPU stills build their own BVH from world-space geometry.
             // Do not also retain both the local and world GPU update arrays.
             (
@@ -9352,6 +9353,7 @@ impl AnimSequenceRenderer {
             && scene.environment.bloom.is_none()
             && crate::cuda_pt::available()
         {
+            inc.align_emitter_geometry(scene, first_frame, None);
             let ctx = anim_ctx(scene, &inc, h);
             match crate::cuda_pt::GpuAnimSession::new(&ctx) {
                 Ok(s) => Some(s),
@@ -9359,7 +9361,7 @@ impl AnimSequenceRenderer {
                     if require_gpu {
                         gpu_session_error = Some(format!("NVIDIA animation session unavailable: {e}"));
                     } else {
-                        eprintln!("hb: NVIDIA animation session unavailable ({e}); using CPU");
+                        eprintln!("nb: NVIDIA animation session unavailable ({e}); using independent frames");
                     }
                     None
                 }
@@ -10043,10 +10045,7 @@ impl AnimSequenceRenderer {
                     .or_else(|| shutter_subframes.get(sub_i + 1))
                     .or(next_frame_for_cam_blur);
                 let tu = Instant::now();
-                let upd = match self.inc.update_for_refit(scene, sf0).and_then(|upd| {
-                    gpu.update_dirty(&self.inc.tris, &self.inc.obj_inv, &upd.dirty_ranges)?;
-                    Ok(upd)
-                }) {
+                let upd = match gpu.update_pose(scene, sf0, &mut self.inc) {
                     Ok(upd) => upd,
                     Err(e) => {
                         failure = Some(e);
@@ -10091,15 +10090,10 @@ impl AnimSequenceRenderer {
             }
         } else {
             let tu = Instant::now();
-            failure = self
-                .inc
-                .update_for_refit(scene, frame)
-                .and_then(|upd| {
-                    gpu.update_dirty(&self.inc.tris, &self.inc.obj_inv, &upd.dirty_ranges)?;
-                    self.stats.total_moved_tris += upd.moved_tris;
-                    Ok(())
-                })
-                .err();
+            match gpu.update_pose(scene, frame, &mut self.inc) {
+                Ok(upd) => self.stats.total_moved_tris += upd.moved_tris,
+                Err(e) => failure = Some(e),
+            }
             self.stats.update_ms += tu.elapsed().as_secs_f64() * 1e3;
             if failure.is_none() {
                 let pt_c0 = to_pt_cam(&cam_main, ap_main, foc_main);

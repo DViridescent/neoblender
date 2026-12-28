@@ -1756,6 +1756,43 @@ impl IncrementalSceneTris {
         })
     }
 
+    /// Lights are sampled by triangle area. Rounding the local vertices before
+    /// scaling can change which triangles share an alias bucket, even though
+    /// the final vertex positions differ by only one ulp. Pack emitting objects
+    /// from the original coordinates just like a standalone still. Skinned
+    /// objects already take this route. Keep the fixed slots of collapsed
+    /// emitters so that they can reappear on the next refit.
+    #[cfg(any(test, feature = "cuda"))]
+    pub(crate) fn align_emitter_geometry(
+        &mut self,
+        scene: &Scene,
+        frame: &EvaluatedFrame,
+        dirty: Option<&[std::ops::Range<usize>]>,
+    ) {
+        let align = |slot: &ObjSlot, tris: &mut [PackedTri]| {
+            let mat = &self.materials[slot.mat_idx as usize];
+            if slot.is_skinned || mat.emission_strength <= 0. || mat.emission == [0.; 3] {
+                return;
+            }
+            let pose = flatten_single_object(scene, frame, &slot.id, slot.mat_idx, slot.obj_idx, None);
+            if pose.len() == slot.tri_range.len() {
+                tris[slot.tri_range.clone()].copy_from_slice(&pose);
+            }
+        };
+        if let Some(ranges) = dirty {
+            // Each dirty range belongs to a single object in scene order.
+            for r in ranges.iter().filter(|r| !r.is_empty()) {
+                let slot = &self.slots[self.tris[r.start].obj_idx as usize];
+                debug_assert_eq!(slot.tri_range, *r);
+                align(slot, &mut self.tris);
+            }
+        } else {
+            for slot in &self.slots {
+                align(slot, &mut self.tris);
+            }
+        }
+    }
+
     /// Fixed-size GPU buffers cannot accept a resized object even if the
     /// scene's total face count is unchanged. Discard the session on error
     /// before uploading any ranges or refitting the acceleration structure.

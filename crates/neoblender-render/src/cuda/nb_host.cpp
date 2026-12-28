@@ -974,9 +974,20 @@ int nbc_scene_update(NbcScene *s, const NbcWrite *writes, uint32_t n_writes, uin
                 case NBC_VERTS0: b = &s->verts[0]; break;
                 case NBC_VERTS1: b = &s->verts[1]; break;
                 case NBC_OBJINV: b = &s->objinv; break;
+                case NBC_SEL_CDF: b = &s->sel_cdf; break;
+                case NBC_SEL_PDF: b = &s->sel_pdf; break;
+                case NBC_MESHL: b = &s->meshl; break;
+                case NBC_MESH_ALIAS: b = &s->mesh_alias; break;
+                case NBC_TRI_TO_MESH: b = &s->t2m; break;
                 default: fail("bad buffer id %u", w.buf);
             }
-            if (w.offset + w.size > b->size) fail("write out of range (buffer %u)", w.buf);
+            if (w.buf >= NBC_SEL_CDF) {
+                // A collapsed emitter can gain area. Only whole tables may grow:
+                // reserve discards old contents, and dirty geometry writes are partial.
+                if (w.offset != 0) fail("partial light table update (buffer %u)", w.buf);
+                b->reserve(w.size);
+            }
+            if (w.offset > b->size || w.size > b->size - w.offset) fail("write out of range (buffer %u)", w.buf);
             if (w.size) CK(cu.cuMemcpyHtoDAsync(b->ptr + w.offset, w.src, w.size, g.stream));
         }
         CK(cu.cuEventRecord(g.ev[6], g.stream));

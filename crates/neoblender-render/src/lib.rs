@@ -1483,6 +1483,114 @@ mod tests {
         }
     }
 
+    /// The input dimensions are deliberately not exactly representable in
+    /// f32. A refit must use the still's triangle areas for light selection.
+    #[test]
+    fn moving_emitter_uses_still_coordinates() {
+        let mut scene = build_rich_test_scene();
+        scene.objects.retain(|_, obj| obj.id == "neon_pillar");
+        let mut resident = None;
+        for scale in [1.5, 0., 0.75] {
+            let tr = &mut scene.objects.get_mut("neon_pillar").unwrap().transform;
+            tr.translation = [-0.5, 0., 1.2];
+            tr.scale = [scale; 3];
+            let frame = evaluate_static(&scene, 0., &BTreeMap::new());
+            let inc = match &mut resident {
+                None => {
+                    let inc = resident.insert(crate::bvh::IncrementalSceneTris::new(&scene, &frame));
+                    inc.align_emitter_geometry(&scene, &frame, None);
+                    inc
+                }
+                Some(inc) => {
+                    let upd = inc.update_for_refit(&scene, &frame).unwrap();
+                    inc.align_emitter_geometry(&scene, &frame, Some(&upd.dirty_ranges));
+                    inc
+                }
+            };
+            assert_eq!(inc.tris.len(), 12);
+            if scale == 0. {
+                assert!(inc.tris.iter().all(|t| t.e1 == [0.; 3] && t.e2 == [0.; 3]));
+            } else {
+                let (still, mats, _) = crate::bvh::flatten_scene_tris(&scene, &frame);
+                assert_eq!(inc.tris.len(), still.len());
+                for (a, b) in inc.tris.iter().zip(still) {
+                    // Stills reserve palette slot zero for a default material.
+                    assert_eq!(inc.materials[a.mat_idx as usize], mats[b.mat_idx as usize]);
+                    assert_eq!(
+                        *a,
+                        crate::bvh::PackedTri {
+                            mat_idx: a.mat_idx,
+                            ..b
+                        }
+                    );
+                }
+            }
+        }
+    }
+
+    /// Exercise empty -> lit -> resized -> empty -> lit, with the emissive
+    /// object as the only source. Refits must update both sides of mesh MIS.
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn cuda_animation_refits_moving_mesh_lights() {
+        if !crate::cuda_pt::available() {
+            return;
+        }
+        let mut scene = build_rich_test_scene();
+        scene
+            .objects
+            .retain(|_, obj| matches!(obj.id.as_str(), "ground" | "neon_pillar"));
+        scene.lights.clear();
+        scene.environment.strength = 0.;
+        let poses: Vec<_> = [(0., 0.), (0.5, 1.), (-0.5, 1.5), (0., 0.), (0.25, 0.75)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (x, scale))| {
+                let tr = &mut scene.objects.get_mut("neon_pillar").unwrap().transform;
+                tr.translation = [x, 0., 1.2];
+                tr.scale = [scale; 3];
+                evaluate_static(&scene, i as f64, &BTreeMap::new())
+            })
+            .collect();
+        let mut renderer = crate::pathtracer::AnimSequenceRenderer::new(&scene, &poses[0], 128, 96, 16, false, false);
+        for (i, pose) in poses.iter().enumerate() {
+            let seed = renderer.frame_seed(i) as u64;
+            let movie = renderer.render_frame(&scene, pose, None, &[], i);
+            assert_eq!(renderer.stats.optix_frames, i + 1);
+            assert_eq!(renderer.stats.cpu_frames + renderer.stats.single_frame_gpu_frames, 0);
+            let (still, st) = crate::render_pathtrace_gpu_only(
+                &scene,
+                pose,
+                &PathTraceOptions {
+                    width: 128,
+                    height: 96,
+                    samples: 16,
+                    denoise: false,
+                    seed,
+                    device: crate::RenderDevice::Gpu,
+                    ..Default::default()
+                },
+            )
+            .expect("OptiX reference");
+            assert_eq!(st.device, "optix");
+            let lit = still.rgba.chunks_exact(4).filter(|p| p[1] > 40).count();
+            assert_eq!(lit > 100, i != 0 && i != 3, "pose {i}, lit pixels {lit}");
+            let err: u64 = movie
+                .rgba
+                .iter()
+                .zip(&still.rgba)
+                .map(|(a, b)| a.abs_diff(*b) as u64)
+                .sum();
+            let mae = err as f64 / (128. * 96. * 3.);
+            eprintln!("mesh light pose {i}: {lit} lit pixels, MAE {mae:.4}");
+            assert!(mae < 0.25, "pose {i} diverged from rebuilt lights: {mae}");
+        }
+        // Motion blur updates the same buffers several times before finalization.
+        renderer.render_frame(&scene, &poses[0], None, &poses[..3], poses.len());
+        assert_eq!(renderer.stats.optix_frames, poses.len() + 1);
+        assert!(renderer.stats.refits >= 4);
+    }
+
     /// three.js source-light replay (ambient on the camera hit, camera-only emission, direct-only rough surfaces)
     /// and a solid camera background on the NVIDIA kernels against the CPU.
     #[cfg(feature = "cuda")]

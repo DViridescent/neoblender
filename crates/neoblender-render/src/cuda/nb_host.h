@@ -90,7 +90,11 @@ NbcScene *nbc_scene_create(const NbcSceneDesc *desc, double *build_ms, char *err
 void nbc_scene_destroy(NbcScene *s);
 
 // Host -> device writes into one of the scene buffers before a refit.
-typedef enum NbcBuf { NBC_TRIS = 0, NBC_TRIV = 1, NBC_VERTS0 = 2, NBC_VERTS1 = 3, NBC_OBJINV = 4 } NbcBuf;
+typedef enum NbcBuf {
+    NBC_TRIS = 0, NBC_TRIV = 1, NBC_VERTS0 = 2, NBC_VERTS1 = 3, NBC_OBJINV = 4,
+    // Light distributions are replaced as a unit, including the reverse MIS lookup.
+    NBC_SEL_CDF = 5, NBC_SEL_PDF = 6, NBC_MESHL = 7, NBC_MESH_ALIAS = 8, NBC_TRI_TO_MESH = 9
+} NbcBuf;
 typedef struct NbcWrite {
     uint32_t buf;  // NbcBuf
     uint32_t pad;

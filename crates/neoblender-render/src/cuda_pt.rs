@@ -17,7 +17,7 @@ use std::sync::{Mutex, OnceLock};
 use neoblender_ir::ProceduralTex;
 
 use crate::microfacet::tables;
-use crate::pathtracer::{filter_table, Ctx, LightShape};
+use crate::pathtracer::{filter_table, AnimLightInputs, Ctx, LightSet, LightShape};
 use crate::sampler::SOBOL_BYTES;
 
 const PTX_PT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nb_pt.ptx"));
@@ -709,6 +709,24 @@ const BUF_TRIS: u32 = 0;
 const BUF_TRIV: u32 = 1;
 const BUF_VERTS0: u32 = 2;
 const BUF_OBJINV: u32 = 4;
+const BUF_SEL_CDF: u32 = 5;
+const BUF_SEL_PDF: u32 = 6;
+const BUF_MESHL: u32 = 7;
+const BUF_MESH_ALIAS: u32 = 8;
+const BUF_TRI_TO_MESH: u32 = 9;
+
+impl BufWrite {
+    /// The slice must remain live through nbc_scene_update.
+    fn whole<T>(buf: u32, data: &[T]) -> Self {
+        Self {
+            buf,
+            pad: 0,
+            offset: 0,
+            size: std::mem::size_of_val(data) as u64,
+            src: data.as_ptr().cast(),
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -1289,14 +1307,8 @@ fn pack_contacts(ctx: &Ctx) -> ContactPack {
     ContactPack { tri, lists, ids }
 }
 
-fn pack(ctx: &Ctx) -> Packed {
-    let tris = &ctx.tris;
-    let mats: Vec<MatG> = ctx.mats.iter().map(mat_g).collect();
-    let objinv: Vec<[f32; 4]> = ctx.obj_inv.iter().flat_map(|m| m.iter().copied()).collect();
-    let ls = &ctx.lights;
-    let lights: Vec<LightG> = ls.analytic.iter().map(light_g).collect();
-    let meshl: Vec<MeshL> = ls
-        .mesh
+fn mesh_lights(ls: &LightSet) -> Vec<MeshL> {
+    ls.mesh
         .iter()
         .map(|m| MeshL {
             tri: m.tri,
@@ -1305,7 +1317,16 @@ fn pack(ctx: &Ctx) -> Packed {
             _pad1: 0,
             le: v4(m.le, 0.0),
         })
-        .collect();
+        .collect()
+}
+
+fn pack(ctx: &Ctx) -> Packed {
+    let tris = &ctx.tris;
+    let mats: Vec<MatG> = ctx.mats.iter().map(mat_g).collect();
+    let objinv: Vec<[f32; 4]> = ctx.obj_inv.iter().flat_map(|m| m.iter().copied()).collect();
+    let ls = &ctx.lights;
+    let lights: Vec<LightG> = ls.analytic.iter().map(light_g).collect();
+    let meshl = mesh_lights(ls);
     let mut verts: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
     let mut ids: [Vec<u32>; 2] = [Vec::new(), Vec::new()];
     let mut tri_to_slot = Vec::with_capacity(tris.len());
@@ -1741,7 +1762,7 @@ pub struct GpuAnimProfile {
 /// updates, like the Metal session, to keep traversal quality).
 pub(crate) struct GpuAnimSession {
     scene: Scene,
-    emitters: crate::pathtracer::AnimEmitters,
+    light_inputs: Option<AnimLightInputs>,
     /// Scene template for the per-frame launch parameters (camera comes per sub-step).
     lights_n: u32,
     mesh_n: u32,
@@ -1814,7 +1835,7 @@ impl GpuAnimSession {
         let ext_p = base_params(ctx, &cam0, 1, 1, 0, 0, 0, 0, false);
         Ok(Self {
             scene,
-            emitters: crate::pathtracer::AnimEmitters::new(&ctx.mats, ctx.raster_emission_visible),
+            light_inputs: AnimLightInputs::new(&ctx.mats, &ctx.env, ctx.raster_emission_visible),
             lights_n: pk.lights.len() as u32,
             mesh_n: pk.meshl.len() as u32,
             env_entry: ls.env_entry.map_or(-1, |e| e as i32),
@@ -1859,8 +1880,21 @@ impl GpuAnimSession {
     }
 
     /// Write only the dirty triangle ranges and refit the affected acceleration structures.
-    pub(crate) fn update_dirty(
+    pub(crate) fn update_pose(
         &mut self,
+        scene: &neoblender_ir::Scene,
+        frame: &neoblender_ir::EvaluatedFrame,
+        inc: &mut crate::bvh::IncrementalSceneTris,
+    ) -> Result<crate::bvh::IncrementalUpdate, String> {
+        let update = inc.update_for_refit(scene, frame)?;
+        inc.align_emitter_geometry(scene, frame, Some(&update.dirty_ranges));
+        self.update_dirty(scene, &inc.tris, &inc.obj_inv, &update.dirty_ranges)?;
+        Ok(update)
+    }
+
+    fn update_dirty(
+        &mut self,
+        scene: &neoblender_ir::Scene,
         tris: &[crate::bvh::PackedTri],
         obj_inv: &[[[f32; 4]; 3]],
         dirty_ranges: &[std::ops::Range<usize>],
@@ -1868,11 +1902,12 @@ impl GpuAnimSession {
         if dirty_ranges.is_empty() {
             return Ok(());
         }
-        // The update ABI only patches geometry. A moving emitter needs
-        // a new selection table and reciprocal mesh-light probabilities.
-        if self.emitters.moved(tris, dirty_ranges) {
-            return Err("CUDA animation does not support moving mesh lights".into());
-        }
+        // Only rescan the light distribution if a potentially emissive
+        // triangle changed. A collapsed emitter may enter or leave the table.
+        let lights = self
+            .light_inputs
+            .as_ref()
+            .and_then(|inputs| inputs.refresh(scene, tris, dirty_ranges));
         // Staging copies for this update (the shim copies them before returning).
         let mut tg: Vec<TriG> = Vec::new();
         let mut tv: Vec<TriV> = Vec::new();
@@ -1935,13 +1970,20 @@ impl GpuAnimSession {
                 }
             })
             .collect();
-        writes.push(BufWrite {
-            buf: BUF_OBJINV,
-            pad: 0,
-            offset: 0,
-            size: (objinv.len() * 16) as u64,
-            src: objinv.as_ptr() as *const u8,
-        });
+        writes.push(BufWrite::whole(BUF_OBJINV, &objinv));
+        // Mesh lights use the original triangle order. Keep both directions of
+        // MIS and the geometry in the same stream update, also for subframes.
+        let meshl;
+        if let Some(ls) = &lights {
+            meshl = mesh_lights(ls);
+            writes.extend([
+                BufWrite::whole(BUF_SEL_CDF, &ls.sel_cdf),
+                BufWrite::whole(BUF_SEL_PDF, &ls.sel_pdf),
+                BufWrite::whole(BUF_MESHL, &meshl),
+                BufWrite::whole(BUF_MESH_ALIAS, &ls.mesh_alias),
+                BufWrite::whole(BUF_TRI_TO_MESH, &ls.tri_to_mesh),
+            ]);
+        }
         self.refit_count = self.refit_count.wrapping_add(1);
         let rebuild = self.refit_count % 24 == 0
             || neoblender_ir::envvar::var("CUDA_REBUILD")
@@ -1961,6 +2003,15 @@ impl GpuAnimSession {
         };
         if r != 0 {
             return Err(err_string(&err));
+        }
+        if let Some(ls) = lights {
+            self.n_sel = ls.sel_pdf.len() as u32;
+            self.mesh_n = ls.mesh.len() as u32;
+            self.mesh_entry = ls.mesh_entry.map_or(-1, |i| i as i32);
+            self.env_entry = ls.env_entry.map_or(-1, |i| i as i32);
+            self.env_irrad = ls.env_irrad;
+            self.mesh_power = ls.mesh_power;
+            self.mesh_sphere = v4(ls.mesh_center, ls.mesh_radius);
         }
         self.pending_rebuild = rebuild;
         Ok(())
