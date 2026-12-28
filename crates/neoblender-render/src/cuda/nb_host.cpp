@@ -244,7 +244,7 @@ struct Pipeline {
 struct Denoiser {
     OptixDenoiser den = nullptr;
     unsigned w = 0, h = 0;
-    DBuf state, scratch, intensity;
+    DBuf state, intensity;
     size_t state_size = 0, scratch_size = 0;
 };
 
@@ -297,7 +297,7 @@ struct Globals {
     DBuf tab, sobol, ftab, guide_random;
     Pipeline pipes[48];  // feature variant (16) x module kind (PipeKind)
     // Pooled per-image buffers.
-    DBuf acc_c, acc_a, acc_n, col4, alb4, nrm4, out4, col3, alb3, nrm3, out3, depth, launch;
+    DBuf acc_c, acc_a, acc_n, col3, alb3, nrm3, out3, depth, launch;
     DBuf wf_rays, wf_states, wf_hits, wf_outs, wf_shadows, wf_q0, wf_q1, wf_ctrl;
     DBuf acc_h, adapt_own, act_list, adapt_cnt;
     DBuf rgba, agx_lut;
@@ -635,7 +635,19 @@ void ensure_image_buffers(size_t npx) {
 }
 
 // OptiX AOV denoiser on col4/alb4/nrm4 -> out4.
-void run_optix_denoiser(unsigned w, unsigned h) {
+// These allocations have disjoint lifetimes on g.stream. The last wavefront
+// resolve consumes the path buffers before the filter inputs are written.
+// Keep accumulation, temporal history, persistent OptiX state and the buffers
+// bound by OIDN separate. A megakernel run can reserve the same slots directly.
+struct OptixWorkspace {
+    DBuf &color, &albedo, &normal, &output, &scratch;
+
+    void reserve_images(size_t npx) {
+        for (DBuf *b : {&color, &albedo, &normal, &output}) b->reserve(npx * 16);
+    }
+};
+
+void run_optix_denoiser(unsigned w, unsigned h, OptixWorkspace &work) {
     Denoiser &d = g.dn;
     Lap lap;
     if (!d.den) {
@@ -650,9 +662,12 @@ void run_optix_denoiser(unsigned w, unsigned h) {
         d.state_size = sz.stateSizeInBytes;
         d.scratch_size = sz.withoutOverlapScratchSizeInBytes;
         d.state.reserve(d.state_size);
-        d.scratch.reserve(d.scratch_size);
+        // Never release an in-flight shadow buffer while growing scratch.
+        // This wait is only needed on a capacity increase, not a warm frame.
+        if (work.scratch.ptr && work.scratch.size < d.scratch_size) CK(cu.cuStreamSynchronize(g.stream));
+        work.scratch.reserve(d.scratch_size);
         d.intensity.reserve(sizeof(float));
-        OX(optixDenoiserSetup(d.den, g.stream, w, h, d.state.ptr, d.state_size, d.scratch.ptr, d.scratch_size));
+        OX(optixDenoiserSetup(d.den, g.stream, w, h, d.state.ptr, d.state_size, work.scratch.ptr, d.scratch_size));
         d.w = w;
         d.h = h;
         lap("denoiser setup");
@@ -667,8 +682,8 @@ void run_optix_denoiser(unsigned w, unsigned h) {
         im.format = OPTIX_PIXEL_FORMAT_FLOAT4;
         return im;
     };
-    OptixImage2D in = img(g.col4), alb = img(g.alb4), nrm = img(g.nrm4), out = img(g.out4);
-    OX(optixDenoiserComputeIntensity(d.den, g.stream, &in, d.intensity.ptr, d.scratch.ptr, d.scratch_size));
+    OptixImage2D in = img(work.color), alb = img(work.albedo), nrm = img(work.normal), out = img(work.output);
+    OX(optixDenoiserComputeIntensity(d.den, g.stream, &in, d.intensity.ptr, work.scratch.ptr, d.scratch_size));
     OptixDenoiserParams dp = {};
     dp.hdrIntensity = d.intensity.ptr;
     dp.blendFactor = 0.0f;
@@ -678,7 +693,7 @@ void run_optix_denoiser(unsigned w, unsigned h) {
     OptixDenoiserLayer layer = {};
     layer.input = in;
     layer.output = out;
-    OX(optixDenoiserInvoke(d.den, g.stream, &dp, d.state.ptr, d.state_size, &gl, &layer, 1, 0, 0, d.scratch.ptr,
+    OX(optixDenoiserInvoke(d.den, g.stream, &dp, d.state.ptr, d.state_size, &gl, &layer, 1, 0, 0, work.scratch.ptr,
                            d.scratch_size));
 }
 
@@ -1264,14 +1279,11 @@ int nbc_render(NbcScene *s, const NbcRenderDesc *rd, NbcRenderOut *out, char *er
             bool temporal = rd->temporal && disp && out->rgba;
             bool want3 = rd->want_raw != 0 || want_oidn || (disp && !want_dn) || temporal;
             bool want_depth = rd->want_depth || temporal;
+            OptixWorkspace work{g.wf_rays, g.wf_states, g.wf_hits, g.wf_outs, g.wf_shadows};
             if (want_oidn) g.out3.reserve(npx * 12);
-            if (want_dn) {
-                g.col4.reserve(npx * 16);
-                g.alb4.reserve(npx * 16);
-                g.nrm4.reserve(npx * 16);
-                g.out4.reserve(npx * 16);
-                g.out3.reserve(npx * 12);
-            }
+            if (want_dn) work.reserve_images(npx);
+            // Once OptiX consumes its input, pack the result back into that slot.
+            CUdeviceptr filtered = want_dn ? work.color.ptr : g.out3.ptr;
             if (want3) {
                 g.col3.reserve(npx * 12);
                 g.alb3.reserve(npx * 12);
@@ -1289,15 +1301,15 @@ int nbc_render(NbcScene *s, const NbcRenderDesc *rd, NbcRenderOut *out, char *er
             F3 cr = {rd->P.right[0], rd->P.right[1], rd->P.right[2]};
             F3 cup = {rd->P.up[0], rd->P.up[1], rd->P.up[2]};
             F3 cf = {rd->P.fwd[0], rd->P.fwd[1], rd->P.fwd[2]};
-            CUdeviceptr c4 = want_dn ? g.col4.ptr : 0, a4 = want_dn ? g.alb4.ptr : 0, n4 = want_dn ? g.nrm4.ptr : 0;
+            CUdeviceptr c4 = want_dn ? work.color.ptr : 0, a4 = want_dn ? work.albedo.ptr : 0;
+            CUdeviceptr n4 = want_dn ? work.normal.ptr : 0;
             CUdeviceptr c3 = want3 ? g.col3.ptr : 0, a3 = want3 ? g.alb3.ptr : 0, n3 = want3 ? g.nrm3.ptr : 0;
             CUdeviceptr dp = want_depth ? g.depth.ptr : 0;
             void *args[] = {&acc_c, &acc_a, &acc_n, &npx32, &inv, &adaptive, &cr, &cup, &cf, &c4, &a4, &n4, &c3, &a3, &n3, &dp};
             launch_kernel(km.resolve, npx32, args);
             if (want_dn) {
-                run_optix_denoiser(w, h);
-                CUdeviceptr o4 = g.out4.ptr, o3 = g.out3.ptr;
-                void *pargs[] = {&o4, &o3, &npx32};
+                run_optix_denoiser(w, h, work);
+                void *pargs[] = {&work.output.ptr, &filtered, &npx32};
                 launch_kernel(km.pack3, npx32, pargs);
             }
             if (want_oidn) {
@@ -1305,7 +1317,7 @@ int nbc_render(NbcScene *s, const NbcRenderDesc *rd, NbcRenderOut *out, char *er
                 run_oidn(w, h, rd->oidn_quality, pf ? atoi(pf) != 0 : false);
             }
             out->rgba_ok = 0;
-            CUdeviceptr hdr = (want_dn || want_oidn) ? g.out3.ptr : g.col3.ptr;
+            CUdeviceptr hdr = (want_dn || want_oidn) ? filtered : g.col3.ptr;
             if (temporal) {
                 if (s->hist_w != w || s->hist_h != h) {
                     for (DBuf *b : {&s->hist_hdr[0], &s->hist_hdr[1], &s->hist_alb, &s->hist_nrm}) b->reserve(npx * 12);
@@ -1362,7 +1374,7 @@ int nbc_render(NbcScene *s, const NbcRenderDesc *rd, NbcRenderOut *out, char *er
                 out->rgba_ok = 1;
             }
             if ((want_dn || want_oidn) && out->denoised) {
-                CK(cu.cuMemcpyDtoHAsync(out->denoised, g.out3.ptr, npx * 12, st));
+                CK(cu.cuMemcpyDtoHAsync(out->denoised, filtered, npx * 12, st));
                 out->denoised_ok = 1;
             }
             if (rd->want_raw) {
