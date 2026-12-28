@@ -12,7 +12,7 @@
 //! Environment: `HB_CUDA_DEVICE=<ordinal>`, `HB_CUDA_DEBUG=1` (OptiX log), `HB_DEBUG=1` (timings).
 
 use std::ffi::c_char;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use neoblender_ir::ProceduralTex;
 
@@ -373,26 +373,35 @@ fn needs_ext(ctx: &Ctx) -> bool {
         || ctx.raster_direct_rough
 }
 
-/// Identity of the image maps (paths and sampling settings) for the scene cache key.
-fn maps_key(ctx: &Ctx) -> Vec<u8> {
+/// Record material slots as well as sampler settings. A path is not a
+/// revision: the same name can be rebound to new pixels between renders.
+fn maps_key(ctx: &Ctx) -> (Vec<u8>, Vec<Weak<crate::textures::Image>>) {
+    use std::fmt::Write;
     let mut k = String::new();
-    for m in ctx.mats.iter().filter_map(|m| m.maps.as_ref()) {
+    let mut images = Vec::new();
+    for (slot, material) in ctx.mats.iter().enumerate() {
+        let Some(m) = &material.maps else { continue };
+        write!(k, "{slot}:").unwrap();
         for map in [&m.base, &m.rough, &m.metallic, &m.emission, &m.alpha, &m.normal, &m.ao] {
             if let Some(map) = map {
-                k.push_str(&format!("{:?};", map.spec));
+                write!(k, "{:?};", map.spec).unwrap();
+                images.push(Arc::downgrade(&map.image));
             } else {
                 k.push_str("-;");
             }
         }
-        k.push_str(&format!(
-            "{:?}{:?}{:?}{:?}{:?}|",
+        write!(
+            k,
+            "{:?};{:?};{:?};{};{}|",
             m.scale, m.ao_strength, m.alpha_test, m.transparent, m.unlit
-        ));
+        )
+        .unwrap();
     }
     if let Some(bg) = &ctx.camera_background_map {
-        k.push_str(&format!("bg{:?}", bg.spec));
+        write!(k, "bg{:?}", bg.spec).unwrap();
+        images.push(Arc::downgrade(&bg.image));
     }
-    k.into_bytes()
+    (k.into_bytes(), images)
 }
 
 #[inline]
@@ -623,21 +632,28 @@ fn fnv1a_128(parts: &[&[u8]]) -> u128 {
     ((h1 as u128) << 64) | (h2 as u128)
 }
 
-/// Cheap identity of a world map: the cached `EnvMap` allocation plus its size, strength and a sparse sample of
-/// texels (hashing all 1024x512 texels would cost milliseconds per render).
-fn env_key(env: &std::sync::Arc<crate::envmap::EnvMap>) -> Vec<u8> {
-    let mut k = Vec::with_capacity(64 + 12 * 64);
-    k.extend_from_slice(&(std::sync::Arc::as_ptr(env) as usize as u64).to_le_bytes());
-    k.extend_from_slice(&(env.width as u64).to_le_bytes());
-    k.extend_from_slice(&(env.height as u64).to_le_bytes());
-    k.extend_from_slice(&env.strength.to_le_bytes());
-    let n = env.pixels.len();
-    for i in (0..n).step_by((n / 61).max(1)) {
-        for c in env.pixels[i] {
-            k.extend_from_slice(&c.to_le_bytes());
-        }
+/// Check every triangle on a cache hit, including meshes edited in place.
+/// Indexed chunks have a stable order regardless of the Rayon worker count.
+fn geometry_key(tris: &[crate::bvh::PackedTri]) -> u128 {
+    use rayon::prelude::*;
+    let bytes = slice_bytes(tris);
+    if bytes.len() < 1024 * 1024 {
+        return fnv1a_128(&[bytes]);
     }
-    k
+    let parts: Vec<_> = bytes.par_chunks(256 * 1024).map(|part| fnv1a_128(&[part])).collect();
+    fnv1a_128(&[b"geometry-blocks-v1", slice_bytes(&parts)])
+}
+
+#[test]
+fn geometry_cache_checks_interior_and_partial_blocks() {
+    let mut tris = vec![crate::bvh::PackedTri::default(); 10001];
+    let original = geometry_key(&tris);
+    for index in [0, 4133, tris.len() - 1] {
+        tris[index].uv1[1] = 1.;
+        assert_ne!(geometry_key(&tris), original);
+        tris[index].uv1[1] = 0.;
+    }
+    assert_eq!(geometry_key(&tris), original);
 }
 
 fn slice_bytes<T>(s: &[T]) -> &[u8] {
@@ -1416,6 +1432,9 @@ fn create_scene(ctx: &Ctx, pk: &Packed, allow_update: bool) -> Result<(Scene, f6
 
 struct CachedScene {
     key: u128,
+    // Keep allocation identities unique without retaining decoded pixels.
+    world: Weak<crate::envmap::EnvMap>,
+    images: Vec<Weak<crate::textures::Image>>,
     scene: Scene,
     has_transparent: bool,
     has_transmission: bool,
@@ -1552,24 +1571,27 @@ pub(crate) fn render(
     let tp = std::time::Instant::now();
     let ls = &ctx.lights;
     // Cheap key first (raw scene data), packing only on a miss.
-    let objinv_flat: Vec<[f32; 4]> = ctx.obj_inv.iter().flat_map(|m| m.iter().copied()).collect();
+    let (maps, images) = maps_key(ctx);
     let mats: Vec<MatG> = ctx.mats.iter().map(mat_g).collect();
     let lights: Vec<LightG> = ls.analytic.iter().map(light_g).collect();
     let key = fnv1a_128(&[
-        slice_bytes(&ctx.tris),
+        &geometry_key(&ctx.tris).to_le_bytes(),
         slice_bytes(&mats),
-        slice_bytes(&objinv_flat),
+        slice_bytes(&ctx.obj_inv),
         slice_bytes(&lights),
         slice_bytes(&ls.sel_cdf),
         slice_bytes(&ls.sel_pdf),
         slice_bytes(&ls.mesh_alias),
         slice_bytes(&ls.tri_to_mesh),
-        &env_key(&ctx.env),
-        &maps_key(ctx),
+        &maps,
         slice_bytes(&pack_thin(ctx)),
     ]);
     let mut guard = CACHE.lock().map_err(|_| "cuda scene cache lock")?;
-    let hit = guard.as_ref().is_some_and(|c| c.key == key);
+    let hit = guard.as_ref().is_some_and(|c| {
+        c.key == key
+            && c.world.as_ptr() == Arc::as_ptr(&ctx.env)
+            && c.images.iter().map(Weak::as_ptr).eq(images.iter().map(Weak::as_ptr))
+    });
     if !hit {
         *guard = None;
         let pk = pack(ctx);
@@ -1579,14 +1601,15 @@ pub(crate) fn render(
         }
         *guard = Some(CachedScene {
             key,
+            world: Arc::downgrade(&ctx.env),
+            images,
             scene,
             has_transparent: pk.n_transp > 0,
             has_transmission: pk.mats.iter().any(|m| m.p1[2] > 1e-5),
             // Like Metal: no auxiliary ideal guides in textured scenes (the main path's texture AOVs are used).
             needs_guides: needs_ideal_guides(&pk.mats)
                 && !ctx.mats.iter().any(|m| m.maps.is_some() || m.m.thickness.is_some())
-                && ctx.camera_background_map.is_none()
-                && ctx.raster_fog.is_none(),
+                && ctx.camera_background_map.is_none(),
             n_opaque: pk.n_opaque,
             tex_bg: pk.tex.as_ref().map_or(u32::MAX, |t| t.bg),
         });
@@ -1646,7 +1669,7 @@ pub(crate) fn render(
         fc_transmission: sc.has_transmission as u32,
         // Ideal guides only replace AOVs. Preserve them for host filters and
         // AOV dumps, but avoid compiling and tracing the pass for raw display.
-        guides: (sc.needs_guides && (denoise || want_raw)) as u32,
+        guides: (sc.needs_guides && ctx.raster_fog.is_none() && (denoise || want_raw)) as u32,
         guide_spp: guide_samples(ctx),
         finalize: 1,
         denoiser: if !denoise {

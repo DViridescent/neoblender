@@ -1483,6 +1483,71 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn cuda_still_cache_tracks_image_replacements_and_material_slots() {
+        use neoblender_ir::{ImageMap, MaterialMaps};
+
+        if !crate::cuda_pt::available() {
+            return;
+        }
+        let mut scene = build_rich_test_scene();
+        scene
+            .objects
+            .retain(|_, o| matches!(o.id.as_str(), "ground" | "neon_pillar"));
+        scene
+            .materials
+            .insert("floor_mat".into(), Material::preset("matte_white"));
+        scene
+            .materials
+            .insert("neon_mat".into(), Material::preset("matte_white"));
+        scene.cameras[0].position = [0., 0., 3.];
+        scene.cameras[0].target = [0., 0., 0.];
+        scene.cameras[0].up = [0., 1., 0.];
+        let path = "mem:cuda-color";
+        let map = MaterialMaps {
+            base_color: Some(ImageMap {
+                path: path.into(),
+                transform: [1., 0., 0., 0., 1., 0., 0., 0., 1.],
+                wrap_s: 1000,
+                wrap_t: 1000,
+                flip_y: false,
+                srgb: true,
+                channel: 0,
+                uv_set: 0,
+                nearest: true,
+            }),
+            ..Default::default()
+        };
+        let frame = evaluate_static(&scene, 0., &BTreeMap::new());
+        let pixel = |scene: &Scene| {
+            let opts = PathTraceOptions {
+                width: 64,
+                height: 48,
+                samples: 8,
+                denoise: false,
+                device: RenderDevice::Gpu,
+                ..Default::default()
+            };
+            let (out, st) = render_pathtrace_gpu_only(scene, &frame, &opts).unwrap();
+            assert_eq!(st.device, "optix");
+            let i = (24 * 64 + 32) * 4;
+            [out.rgba[i], out.rgba[i + 2]]
+        };
+        scene.materials.get_mut("floor_mat").unwrap().maps = Some(map.clone());
+        scene.images.insert(path, 1, 1, vec![255, 0, 0, 255]).unwrap();
+        let red = pixel(&scene);
+        assert!(red[0] > red[1], "{red:?}");
+        scene.images.insert(path, 1, 1, vec![0, 0, 255, 255]).unwrap();
+        let blue = pixel(&scene);
+        assert!(blue[1] > blue[0], "stale image: {blue:?}");
+        assert_eq!(pixel(&scene), blue);
+        scene.materials.get_mut("floor_mat").unwrap().maps = None;
+        scene.materials.get_mut("neon_mat").unwrap().maps = Some(map);
+        let white = pixel(&scene);
+        assert!(white[0] > blue[0], "stale material: {white:?} vs {blue:?}");
+    }
+
     /// The input dimensions are deliberately not exactly representable in
     /// f32. A refit must use the still's triangle areas for light selection.
     #[test]
