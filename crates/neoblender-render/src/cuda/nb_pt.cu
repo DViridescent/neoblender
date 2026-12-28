@@ -447,6 +447,9 @@ extern "C" __global__ void __raygen__render() {
 // Wavefront: intersection and shadow steps (shading is the CUDA kernel wf_shade in nb_wf.cu)
 // ------------------------------------------------------------------------------------------------
 
+// The guide and diagnostic megakernel pipelines never link these programs.
+// Omit them from both PTX modules to reduce cold OptiX compilation.
+#ifndef NB_GUIDES
 // Closest hits of the paths queued for step `params.wf_step`. A fixed-size launch walks the queue with a stride, so
 // the launch size does not depend on the (device-side) queue length.
 extern "C" __global__ void __raygen__wf_intersect() {
@@ -515,6 +518,8 @@ extern "C" __global__ void __raygen__wf_shadow() {
         }
     }
 }
+
+#endif  // !NB_GUIDES
 
 #ifdef NB_GUIDES
 // Auxiliary pass after color accumulation and before denoising, only for scenes with near-delta glass or
