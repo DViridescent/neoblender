@@ -5,10 +5,12 @@ import csv
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from subprocess import CompletedProcess
 import unittest
 from unittest.mock import patch
 
 import nvidia_vs_cycles as nv
+import nvidia_stills as stills
 
 
 class NvidiaReportTest(unittest.TestCase):
@@ -39,6 +41,27 @@ class NvidiaReportTest(unittest.TestCase):
             nv.png_report(self.out, {"scene": data}, ["scene"], 64)
         with (self.out / "matched.csv").open() as f:
             return next(csv.DictReader(f))
+
+    def test_still_sweep_requires_real_optix_and_a_fresh_frame(self):
+        row = self.data["nb_optix_a0.01"][2] | {"warm_ms": 14.0}
+
+        def run(cmd, env, **kwargs):
+            self.assertEqual(env["BENCH_REQUIRE_GPU"], "1")
+            self.assertEqual(env["BENCH_PNG_TIMING"], "0")
+            if output:
+                (Path(cmd[-1]) / "scene_64spp.png").write_bytes(b"frame")
+            return CompletedProcess(cmd, 0, json.dumps(row, default=str))
+
+        args = (Path("gpu_bench"), Path("scene.nb"), 20, 12, (64,), self.out)
+        with patch.object(stills.subprocess, "run", side_effect=run):
+            output = True
+            self.assertEqual(len(stills.measure(*args)[0]["sha"]), 64)
+            output = False
+            with self.assertRaises(FileNotFoundError):
+                stills.measure(*args)
+            row["device"] = "cpu"
+            with self.assertRaises(ValueError):
+                stills.measure(*args)
 
     def test_fastest_actual_hit_and_blank_miss(self):
         row = self.report(self.data)
