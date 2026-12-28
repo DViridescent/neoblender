@@ -240,6 +240,14 @@ fn settings(scene: &Scene, frame: &EvaluatedFrame, opts: &PathTraceOptions, back
         "panel_sampling": (scene.lights.iter().filter(|l| l.energy > 0. &&
             matches!(l.kind, neoblender_ir::LightKind::Area { .. })).nth(1).is_some()
             && !crate::pathtracer::physics_reference()).then_some(1),
+        // Distinguish old films from the current CPU bump shader without
+        // freezing local material edits made within the same revision.
+        "bump_revision": 1,
+        "has_bump": scene.materials.values().any(|m| {
+            crate::cycles_tex::material_bump(m).is_some()
+                || m.graph.as_ref().and_then(|g| g.bump)
+                    .is_some_and(|b| b.strength > 0. && b.distance != 0.)
+        }),
         "contour_revision": crate::denoiser::CONTOUR_REVISION,
         "adaptive": crate::adaptive::Adaptive::for_still(spp, denoise).map(|a| [a.threshold, a.min_samples as f32]),
         "defocus_revision": (denoise && !background.is_transparent()
@@ -355,6 +363,12 @@ fn same_value(a: Option<&Value>, b: Option<&Value>) -> bool {
 /// Differences between the last render's settings and this render's (empty when they agree).
 fn setting_mismatches(last: &Value, now: &Value) -> Vec<String> {
     let mut out = Vec::new();
+    if last["device"] == "cpu"
+        && (now["has_bump"] == true || last["has_bump"] == true)
+        && last["bump_revision"] != now["bump_revision"]
+    {
+        out.push("procedural bump shading".to_string());
+    }
     if last["device"] == "cpu" && last["panel_sampling"] != now["panel_sampling"] {
         out.push("area light sampling".to_string());
     }
@@ -758,6 +772,34 @@ mod tests {
             *v = (k as u32).wrapping_mul(2654435761).rotate_left(seed as u32) as u8;
         }
         i
+    }
+
+    #[test]
+    fn bump_revision_rejects_old_cpu_films_but_allows_local_edits() {
+        let frame = EvaluatedFrame::default();
+        let opts = PathTraceOptions::default();
+        let record = |scene: &Scene| settings(scene, &frame, &opts, FilmBackground::Scene);
+        let mut scene = Scene::new();
+        let mut flat = record(&scene);
+        flat["device"] = json!("cpu");
+        let mut legacy = flat.clone();
+        for key in ["has_bump", "bump_revision"] {
+            legacy.as_object_mut().unwrap().remove(key);
+        }
+        assert!(setting_mismatches(&legacy, &flat).is_empty());
+
+        scene.materials.get_mut("studio_clay").unwrap().procedural = neoblender_ir::ProceduralTex::Noise {
+            scale: 2.,
+            detail: 4.,
+            color2: [0.; 3],
+        };
+        let now = record(&scene);
+        assert_eq!(setting_mismatches(&legacy, &now), ["procedural bump shading"]);
+        assert!(setting_mismatches(&flat, &now).is_empty());
+        scene.materials.get_mut("studio_clay").unwrap().bump_strength = Some(0.);
+        assert!(setting_mismatches(&legacy, &record(&scene)).is_empty());
+        legacy["device"] = json!("metal");
+        assert!(setting_mismatches(&legacy, &now).is_empty());
     }
 
     #[test]

@@ -43,6 +43,7 @@ mod cpu_emitters;
 mod cpu_film;
 mod cpu_lightmix;
 pub use cpu_film::{ContactShadow, FilmBackground};
+mod bump;
 mod cpu_panels;
 mod cpu_samples;
 mod cpu_shutter;
@@ -2104,6 +2105,7 @@ const UNIT_RGB: [f32; 3] = [1., 1., 1.];
 const MAX_LOBES: usize = 5;
 
 struct Closure {
+    bump: Option<bump::Layer>,
     directional: bool,
     reciprocal: bool,
     caustics: u32,
@@ -2155,7 +2157,7 @@ fn build_closure(
     tangent: Option<[f32; 3]>,
 ) -> Closure {
     build_closure_for_ray(
-        false, 3, mi, base, rough, metallic, emission, n, ng, wi, backfacing, blur, tangent,
+        false, 3, mi, base, rough, metallic, emission, n, ng, wi, backfacing, blur, tangent, None,
     )
 }
 
@@ -2173,11 +2175,13 @@ fn build_closure_for_ray(
     backfacing: bool,
     blur: f32,
     tangent: Option<[f32; 3]>,
+    bump: Option<bump::Layer>,
 ) -> Closure {
     let reciprocal = reciprocal_bsdf() && !directional;
     let m = &mi.m;
     let t = tables();
     let mut c = Closure {
+        bump,
         directional,
         reciprocal,
         caustics,
@@ -2204,7 +2208,6 @@ fn build_closure_for_ray(
         _ => None,
     };
 
-    // The coat and the substrate use the same adjusted shading normal.
     let sn = ensure_valid_specular_reflection(ng, wi, n);
     let mu = dot(wi, sn).max(0.0);
 
@@ -2215,6 +2218,11 @@ fn build_closure_for_ray(
         m.clearcoat.max(0.)
     };
     if caustics & 1 != 0 && coat_w > WEIGHT_CUTOFF {
+        // The bridge connects the Bump output to Principled Normal only.
+        // An unlinked Coat Normal uses the original smooth surface, even
+        // when the substrate has a strong bump.
+        let sn = bump.map_or(sn, |b| ensure_valid_specular_reflection(ng, wi, b.smooth));
+        let mu = dot(wi, sn).max(0.);
         let cr = m.clearcoat_roughness.clamp(0.0, 1.0);
         let ca = cr * cr;
         let f0 = f0_from_ior(COAT_IOR);
@@ -2742,6 +2750,11 @@ fn evaluate_layer(
         return ([0.; 3], 0.);
     }
     let (mut f, mut pdf) = eval_lobe_for_ray(c.directional, l, wi, wo, trans);
+    if l.kind == LobeKind::Diffuse {
+        if let Some(bump) = c.bump {
+            f = scale(f, bump.shadow(wi, wo, c.reciprocal));
+        }
+    }
     if !c.reciprocal {
         return (f, pdf);
     }
@@ -2828,6 +2841,7 @@ fn physics_matched_glass_uses_discrete_mass() {
     let n = [0., 0., 1.];
     let wi = [0.6, 0., 0.8];
     let mut c = Closure {
+        bump: None,
         directional: false,
         reciprocal: reciprocal_bsdf(),
         caustics: 3,
@@ -2895,6 +2909,7 @@ fn sample_delta_glass(c: &Closure, wi: [f32; 3], u: f32) -> Option<([f32; 3], [f
 fn delta_glass_fresnel_mass_tir_and_tint() {
     let n = [0., 0., 1.];
     let mut c = Closure {
+        bump: None,
         directional: false,
         reciprocal: reciprocal_bsdf(),
         caustics: 3,
@@ -3420,7 +3435,7 @@ fn principled_tangent(ctx: &Ctx, obj_idx: u32, p: [f32; 3], n: [f32; 3]) -> Opti
     Some(cross(n, scale(c, 1.0 / l)))
 }
 
-/// Object-space texture graph shared by the raster preview and path tracer.
+/// Raster preview of the object-space graph. The path tracer also has a triangle footprint.
 #[inline]
 pub(crate) fn sample_procedural(
     mat: &Material,
@@ -3446,52 +3461,6 @@ pub(crate) fn sample_procedural(
     };
     let ts = graph_from_fac(&mat.procedural, mat.base_color, mat.roughness, hc);
     (ts.albedo, ts.roughness)
-}
-
-#[inline]
-fn procedural_shading(
-    mi: &MatInfo,
-    inv: &[[f32; 4]; 3],
-    p: [f32; 3],
-    n: &mut [f32; 3],
-    eps: f32,
-    bump_on: bool,
-) -> ([f32; 3], f32) {
-    sample_procedural(&mi.m, mi.bump.filter(|_| bump_on), inv, p, n, eps, 0.)
-}
-
-/// Captured bpy noise graph at a hit: returns the Principled roughness and applies the Bump
-/// node to `n` like the procedural presets (Cycles bump: heights at P + filter_width * dP).
-#[allow(clippy::too_many_arguments)]
-fn noise_graph_shading(
-    ctx: &Ctx,
-    g: &neoblender_ir::NoiseGraph,
-    obj_idx: u32,
-    p: [f32; 3],
-    n: &mut [f32; 3],
-    path_len: f32,
-    bump_on: bool,
-    unlinked_rough: f32,
-) -> f32 {
-    let Some(inv) = ctx.obj_inv.get(obj_idx as usize) else {
-        return unlinked_rough;
-    };
-    let co = xform_point(inv, p);
-    let hc = if let (Some(b), true) = (g.bump, bump_on) {
-        let eps = (b.filter_width * path_len * ctx.pixel_spread).max(1e-5);
-        let (tt, bb) = make_frame(*n);
-        let x = add(co, xform_dir(inv, scale(tt, eps)));
-        let y = add(co, xform_dir(inv, scale(bb, eps)));
-        let [hc, hx, hy] = crate::cycles_tex::graph_samples(g, [co, x, y]);
-        let grad = add(scale(tt, (hx - hc) / eps), scale(bb, (hy - hc) / eps));
-        let nb = normalize(sub(*n, scale(grad, b.distance)));
-        let s = b.strength.max(0.0);
-        *n = normalize(add(scale(nb, s), scale(*n, 1.0 - s)));
-        hc
-    } else {
-        noise_graph_fac(g, co)
-    };
-    noise_graph_roughness(g, hc, unlinked_rough)
 }
 
 fn object_inverses(scene: &Scene, frame: &EvaluatedFrame, obj_ids: &[String]) -> Vec<[[f32; 4]; 3]> {
@@ -3964,27 +3933,8 @@ fn specular_guide(ctx: &Ctx, o0: [f32; 3], d0: [f32; 3], first: Option<Hit>) -> 
                 let wi = neg(d);
                 let backfacing = dot(tri.geo_n, wi) < 0.0;
                 let ng = if backfacing { neg(tri.geo_n) } else { tri.geo_n };
-                let mut n = tri.interpolate_normal(h.u, h.v);
-                let (base, rough) = if mi.has_proc {
-                    procedural_shading(
-                        mi,
-                        &ctx.obj_inv[tri.obj_idx as usize],
-                        p,
-                        &mut n,
-                        (0.1 * path_len * ctx.pixel_spread).max(1e-5),
-                        true,
-                    )
-                } else if let Some(g) = &mi.m.graph {
-                    let r = noise_graph_shading(ctx, g, tri.obj_idx, p, &mut n, path_len, true, mi.m.roughness);
-                    (mi.m.base_color, r)
-                } else {
-                    (mi.m.base_color, mi.m.roughness)
-                };
-                let surf = mi.surface(tri, h.u, h.v, base, rough, n);
-                n = surf.normal;
-                if backfacing {
-                    n = neg(n);
-                }
+                let (surf, bump) = bump::surface(ctx, mi, tri, [h.u, h.v], p, ng, backfacing, path_len, true);
+                let n = surf.normal;
                 let tangent = (mi.m.anisotropic > 0.0)
                     .then(|| principled_tangent(ctx, tri.obj_idx, p, n))
                     .flatten();
@@ -4002,6 +3952,7 @@ fn specular_guide(ctx: &Ctx, o0: [f32; 3], d0: [f32; 3], first: Option<Hit>) -> 
                     backfacing,
                     0.0,
                     tangent,
+                    bump,
                 );
                 let mut diff_alb = [0.0; 3];
                 let mut spec_alb = [0.0; 3];
@@ -5132,7 +5083,6 @@ fn trace_recorded<const SPLIT: bool>(
         let wi = neg(d);
         let backfacing = dot(tri.geo_n, wi) < 0.0;
         let ng = if backfacing { neg(tri.geo_n) } else { tri.geo_n };
-        let mut n = tri.interpolate_normal(h.u, h.v);
 
         let rr = volume::roulette_depth(has_vol && prev_alpha, bounce, n_transp);
         prev_alpha = false;
@@ -5187,38 +5137,10 @@ fn trace_recorded<const SPLIT: bool>(
         if camera_ray && ctx.raster_fog.is_some() && raster_depth.is_none() {
             raster_depth = Some(path_len * ctx.camera_basis.map_or(1., |b| dot(d, b.0)));
         }
-        // Textures in object space + bump. Bump is skipped once the path has scattered diffusely
-        // (min_ray_pdf < 1, same signal Cycles uses for filter-glossy): it cannot be resolved in indirect
-        // light and costs two extra texture-graph evaluations per hit.
-        let (base, rough) = if mi.has_proc {
-            procedural_shading(
-                mi,
-                &ctx.obj_inv[tri.obj_idx as usize],
-                p,
-                &mut n,
-                (0.1 * path_len * ctx.pixel_spread).max(1e-5),
-                min_ray_pdf >= 1.0,
-            )
-        } else if let Some(g) = &mi.m.graph {
-            let r = noise_graph_shading(
-                ctx,
-                g,
-                tri.obj_idx,
-                p,
-                &mut n,
-                path_len,
-                min_ray_pdf >= 1.0,
-                mi.m.roughness,
-            );
-            (mi.m.base_color, r)
-        } else {
-            (mi.m.base_color, mi.m.roughness)
-        };
-        let surf = mi.surface(tri, h.u, h.v, base, rough, n);
-        n = surf.normal;
-        if backfacing {
-            n = neg(n);
-        }
+        // The path PDF also controls filter-glossy. Avoid the two additional
+        // height evaluations when the path no longer resolves bump detail.
+        let (surf, bump) = bump::surface(ctx, mi, tri, [h.u, h.v], p, ng, backfacing, path_len, min_ray_pdf >= 1.);
+        let n = surf.normal;
 
         if mi.m.thickness == Some(0.0)
             && mi.m.transmission >= 0.999
@@ -5287,6 +5209,7 @@ fn trace_recorded<const SPLIT: bool>(
             (mi.m.anisotropic > 0.0)
                 .then(|| principled_tangent(ctx, tri.obj_idx, p, n))
                 .flatten(),
+            bump,
         );
 
         // Source raster ambient is not a specular environment. Preserve its
@@ -10632,6 +10555,7 @@ fn smooth_point_does_not_pick_up_a_continuous_specular_peak() {
         };
         assert_eq!(eval_lobe(&l, n, n, false), ([0.; 3], 0.));
         let mut c = Closure {
+            bump: None,
             directional: false,
             reciprocal: reciprocal_bsdf(),
             caustics: 3,
