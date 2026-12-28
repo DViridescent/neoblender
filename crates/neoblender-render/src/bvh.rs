@@ -956,9 +956,36 @@ fn flatten_with_maps(
                     out
                 })
                 .collect();
-            for group in groups {
-                tris.extend_from_slice(&group);
+            let count: usize = groups.iter().map(Vec::len).sum();
+            if count < 32768 || groups.len() < 2 {
+                for group in groups {
+                    tris.extend_from_slice(&group);
+                }
+                return;
             }
+            // Rejected faces make the output lengths variable. Index actual
+            // ends (including empty groups) so Rayon writes disjoint spans
+            // directly into the final vector, in scene order. Each worker
+            // only needs another lookup when it crosses a group boundary.
+            let mut end = 0;
+            let ends: Vec<_> = groups
+                .iter()
+                .map(|g| {
+                    end += g.len();
+                    end
+                })
+                .collect();
+            tris.par_extend((0..count).into_par_iter().with_min_len(2048).map_init(
+                || (0..0, 0),
+                |(span, group), i| {
+                    if !span.contains(&i) {
+                        *group = ends.partition_point(|&end| end <= i);
+                        let end = ends[*group];
+                        *span = end - groups[*group].len()..end;
+                    }
+                    groups[*group][i - span.start]
+                },
+            ));
         };
         let mut batch = Vec::new();
         let mut count = 0;
@@ -2501,17 +2528,22 @@ mod core_flatten_tests {
             if i % 11 == 0 {
                 copy.visible = false;
             }
+            if i == 2 || i == 3 || i == 108 {
+                // Entirely rejected groups repeat the previous output offset.
+                copy.transform.scale = [0.; 3];
+            }
             if i % 15 == 0 {
                 copy.mesh_id = "missing".into();
             }
             copy.transform.translation[0] = i as f64 * 0.25;
             scene.objects.insert(copy.id.clone(), copy);
         }
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
         for authored in [false, true] {
             scene.meshes.get_mut(&a.mesh_id).unwrap().source_normals = authored;
             let frame = neoblender_kernel::evaluate_frame(scene, 0.);
             let (t, m, ids) = flatten_still(scene, &frame, false);
-            let (p, materials, objects) = flatten_still(scene, &frame, true);
+            let (p, materials, objects) = pool.install(|| flatten_still(scene, &frame, true));
             assert!(t.len() > 131072);
             assert_eq!(ids, objects);
             assert_eq!(m, materials);

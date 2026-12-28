@@ -1412,22 +1412,25 @@ fn build_light_table(
         }
     }
     let mut mirror_plane = [0.; 4];
-    if (physics_reference() || reciprocal_bsdf()) && neoblender_ir::envvar::var("PHYSICS_CONNECT").as_deref() != Ok("0")
+    // As for mesh lights, check the palette before scanning millions of
+    // triangles. A cutout, transmission mix or textured metal is not a mirror.
+    let is_mirror = |info: &MatInfo| {
+        let m = &info.m;
+        m.metallic >= 1.
+            && m.roughness == 0.
+            && info.transparency == 0.
+            && m.transmission == 0.
+            && info.maps.is_none()
+            && !info.has_proc
+            && info.bump.is_none()
+    };
+    if (physics_reference() || reciprocal_bsdf())
+        && neoblender_ir::envvar::var("PHYSICS_CONNECT").as_deref() != Ok("0")
+        && (mats.len() >= tris.len() || mats.iter().any(is_mirror))
     {
         let mut largest = 0.;
         for tri in tris {
-            let info = &mats[tri.mat_idx as usize];
-            let m = &info.m;
-            // A constant metal socket on a cutout, a transmission mix or
-            // a texture-driven surface is not evidence of a planar mirror.
-            if m.metallic >= 1.
-                && m.roughness == 0.
-                && info.transparency == 0.
-                && m.transmission == 0.
-                && info.maps.is_none()
-                && !info.has_proc
-                && info.bump.is_none()
-            {
+            if is_mirror(&mats[tri.mat_idx as usize]) {
                 let a = cross(tri.e1, tri.e2);
                 let area2 = dot(a, a);
                 if area2 > largest {
