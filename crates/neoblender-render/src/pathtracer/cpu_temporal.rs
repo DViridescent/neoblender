@@ -464,8 +464,8 @@ impl Sample {
             .as_ref()
             .map(|&(other, ref motion)| (other, Reprojection::new(&self.state, &other.state, motion, w, h)));
         let mut image = (*self.pixels).clone();
-        // Stream bands with one halo row on each side. Avoid a second
-        // full-sized float history at high resolutions.
+        // Thin edges can extend to a second neighbour. Keep the same
+        // footprint at band boundaries without a full-frame residual map.
         // Schedule a whole number of bands per worker when possible.
         // Two neighbours share the same 24-row scratch budget plus halos.
         let rows = {
@@ -484,8 +484,8 @@ impl Sample {
                     let mut changes = 0;
                     let start = row * rows * w;
                     let end = start + target.len() / 4;
-                    let first = start.saturating_sub(w);
-                    let range = first..(end + w).min(w * h);
+                    let first = start.saturating_sub(2 * w);
+                    let range = first..(end + 2 * w).min(w * h);
                     band.clear();
                     band.extend(range.clone().map(|i| self.residual(prev, &view, i)));
                     if let Some((other, mapping)) = &second {
@@ -556,28 +556,48 @@ fn proposal(band: &[Option<Residual>], i: usize, w: usize) -> Option<Proposal> {
     let mut projected = Delta::default();
     let mut stationary = Delta::default();
     let mut screen = p.screen;
-    let mut count = 0.;
-    for j in [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1] {
-        let Some(q) = band[j] else { continue };
-        if q.object != p.object {
-            continue;
-        }
+    let mut gather = |q: Residual| {
         projected.add(q.projected);
         if let Some(d) = q.screen {
-            stationary.add(d)
+            stationary.add(d);
         } else {
-            screen = None
+            screen = None;
         }
-        count += 1.;
+    };
+    let same = |j: usize| band[j].filter(|q| q.object == p.object);
+    let immediate = [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1];
+    let mut count = 0.;
+    for j in immediate {
+        if let Some(q) = same(j) {
+            gather(q);
+            count += 1.;
+        }
     }
     if count < 4. {
-        return None;
+        // A one-pixel line can have only two neighbours in a 3x3 patch.
+        // Walk a second tap along connected directions. Never jump a gap,
+        // cross an object boundary, wrap rows or relax the four-tap test.
+        if count < 2. || i < 2 * w || i + 2 * w >= band.len() || i % w < 2 || i % w + 2 >= w {
+            return None;
+        }
+        for j in immediate {
+            if same(j).is_some() {
+                if let Some(q) = same(2 * j - i) {
+                    gather(q);
+                    count += 1.;
+                }
+            }
+        }
+        if count < 4. {
+            return None;
+        }
     }
     // Reflections can be much more stable than their underlying surface.
-    // Use an unshifted sample only if its whole patch agrees better and
-    // belongs to the same object in both frames.
+    // Only switch away from geometric motion if the whole unshifted
+    // patch at least halves the residual power. Near ties can otherwise
+    // make the history follow the screen on every other frame.
     let mut error = projected.error(p.projected, count);
-    let (change, sum) = if let Some(d) = screen.filter(|d| stationary.error(*d, count) < error) {
+    let (change, sum) = if let Some(d) = screen.filter(|d| stationary.error(*d, count) < 0.5 * error) {
         error = stationary.error(d, count);
         (d, stationary.sum)
     } else {
@@ -603,7 +623,9 @@ impl Proposal {
     }
 
     fn single(self) -> Rgb {
-        limit(scale(self.change, self.weight(self.incoherent)))
+        // Convert the fraction of unexplained power to an amplitude,
+        // as for agreeing predictions in the two-sided pass.
+        limit(scale(self.change, self.weight(self.incoherent.sqrt())))
     }
 }
 
@@ -844,6 +866,81 @@ mod tests {
             Motion::between(None, None),
         ] {
             assert!(project(&current, &[motion]).is_none());
+        }
+    }
+
+    #[test]
+    fn thin_tracks_need_four_connected_same_object_taps() {
+        let stable = Residual {
+            object: 4,
+            projected: Delta::default(),
+            screen: None,
+        };
+        let (i, w) = (24, 7);
+        for stride in [1, w, w + 1, w - 1] {
+            let mut refs = [None; 49];
+            refs[i] = Some(Residual {
+                projected: Delta::new([12.; 3]),
+                ..stable
+            });
+            for d in [stride, 2 * stride] {
+                refs[i - d] = Some(stable);
+                refs[i + d] = Some(stable);
+            }
+            assert!(correction(&refs, i, w).unwrap()[0] > 5.);
+            refs[i - stride] = None;
+            assert!(correction(&refs, i, w).is_none());
+            refs[i - stride] = Some(Residual { object: 9, ..stable });
+            assert!(correction(&refs, i, w).is_none());
+            refs[i - stride] = Some(stable);
+            refs[i + 2 * stride] = Some(Residual { object: 9, ..stable });
+            assert!(correction(&refs, i, w).is_none());
+        }
+    }
+
+    #[test]
+    fn motion_wins_near_ties_and_unmoving_reflections_can_still_win() {
+        let mut patch = [Some(Residual {
+            object: 1,
+            projected: Delta::new([0.; 3]),
+            screen: Some(Delta::new([0.; 3])),
+        }); 9];
+        for (screen, expected) in [(9., 10.), (5., 5.)] {
+            patch[4] = Some(Residual {
+                object: 1,
+                projected: Delta::new([10.; 3]),
+                screen: Some(Delta::new([screen; 3])),
+            });
+            assert_eq!(proposal(&patch, 4, 3).unwrap().change, [expected; 3]);
+        }
+        patch[0].as_mut().unwrap().screen = None;
+        assert_eq!(proposal(&patch, 4, 3).unwrap().change, [10.; 3]);
+    }
+
+    #[test]
+    fn a_thin_neighbourhood_cannot_wrap_around_a_film_edge() {
+        let tap = Residual {
+            object: 4,
+            projected: Delta::default(),
+            screen: None,
+        };
+        for i in [6, 8, 16, 18] {
+            for stride in [1, 5] {
+                let mut refs = [None; 25];
+                refs[i] = Some(Residual {
+                    projected: Delta::new([10.; 3]),
+                    ..tap
+                });
+                for d in [stride, 2 * stride] {
+                    if i >= d {
+                        refs[i - d] = Some(tap);
+                    }
+                    if i + d < 25 {
+                        refs[i + d] = Some(tap);
+                    }
+                }
+                assert!(proposal(&refs, i, 5).is_none());
+            }
         }
     }
 
