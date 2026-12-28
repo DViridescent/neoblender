@@ -598,6 +598,9 @@ fn as_bytes(v: &[[f32; 3]]) -> (*const c_void, usize) {
 /// MP4 frames) reuses the plan while the size and settings stay the same and only re-uploads pixels.
 struct Plan {
     key: Key,
+    // Setting inputScale sticks to the filter. Never hand a still's
+    // explicit exposure to a movie plan with library autoexposure.
+    meter_still: bool,
     // The key always identifies the full frame. Only the device buffers
     // and filter descriptors are local to a window.
     tiles: Option<tiles::Layout>,
@@ -695,7 +698,7 @@ impl Plan {
         }
     }
 
-    unsafe fn build(api: &Api, dev: Handle, key: Key, kind: &str) -> Option<Plan> {
+    unsafe fn build(api: &Api, dev: Handle, key: Key, kind: &str, meter_still: bool) -> Option<Plan> {
         let (w, h, quality, guides, has_alb, has_nrm, input_scale) = key;
         let tiles = tiles::Layout::new(kind, key);
         if tiles.is_some() && api.oidnSetFilterFloat.is_none() {
@@ -721,6 +724,7 @@ impl Plan {
         };
         let mut plan = Plan {
             key,
+            meter_still,
             tiles,
             bands,
             color: new_buf()?,
@@ -783,7 +787,7 @@ impl Plan {
             }
             set_quality(f, quality);
             // Commit variable-exposure plans with the full film available.
-            if input_scale.is_some() || (plan.tiles.is_none() && !meter_cpu_still(api, kind, key)) {
+            if input_scale.is_some() || (plan.tiles.is_none() && !meter_still) {
                 (api.oidnCommitFilter)(f);
             }
             Some(())
@@ -906,7 +910,7 @@ pub(crate) fn prepare_glass_plan(w: usize, h: usize) -> StillPlan {
             }
             // SAFETY: the device mutex excludes other builders and executions,
             // and a successful plan remains owned by this same device.
-            if let Some(plan) = unsafe { Plan::build(d.api, d.dev, key, d.kind) } {
+            if let Some(plan) = unsafe { Plan::build(d.api, d.dev, key, d.kind, false) } {
                 d.plans.push(plan);
                 if neoblender_ir::envvar::var_os("DEBUG").is_some() {
                     eprintln!("hb: parallel oidn  {:.2} ms", start.elapsed().as_secs_f64() * 1e3);
@@ -1038,7 +1042,13 @@ unsafe fn run<E>(
             eprintln!("oidn[metal]: seed change, no guide snapshot");
         }
     }
-    let execution = if retain { Execution::Retain } else { Execution::Fresh };
+    let execution = if meter_cpu_still(d.api, d.kind, key, still_seed.is_some()) {
+        Execution::MeterStill
+    } else if retain {
+        Execution::Retain
+    } else {
+        Execution::Fresh
+    };
     let out = execute_plan(d, edit, key, color, albedo, normal, execution);
     checked_plan(d.kind, out, on_error)
 }
@@ -1064,6 +1074,7 @@ enum Execution {
     Warm,
     Fresh,
     Retain,
+    MeterStill,
 }
 
 unsafe fn execute_plan(
@@ -1084,7 +1095,12 @@ unsafe fn execute_plan(
     let dev = d.dev;
     let dbg = neoblender_ir::envvar::var("OIDN_DEBUG").is_ok();
     let t0 = std::time::Instant::now();
-    if let Some(i) = d.plans.iter().position(|p| p.key == key) {
+    let meter_still = execution == Execution::MeterStill;
+    if let Some(i) = d
+        .plans
+        .iter()
+        .position(|p| p.key == key && p.meter_still == meter_still)
+    {
         let p = d.plans.remove(i);
         d.plans.push(p);
     } else {
@@ -1092,7 +1108,7 @@ unsafe fn execute_plan(
             d.plans.remove(0).release(api);
         }
         d.plans
-            .push(Plan::build(api, dev, key, d.kind).ok_or(PlanError::Unavailable)?);
+            .push(Plan::build(api, dev, key, d.kind, meter_still).ok_or(PlanError::Unavailable)?);
         if dbg {
             eprintln!(
                 "oidn[{}]: filter commit {:.1}ms",
@@ -1233,7 +1249,7 @@ unsafe fn execute_full(
 ) -> Result<Vec<[f32; 3]>, PlanError> {
     let key = plan.key;
     let t = std::time::Instant::now();
-    if meter_cpu_still(api, kind, key) {
+    if plan.meter_still {
         // Use exactly the scale recorded for region edits. The library's
         // own reduction can round differently, enough to change an 8-bit
         // channel. Keep changing exposures out of the plan cache key.
@@ -1323,8 +1339,11 @@ unsafe fn execute_full(
     Ok(out)
 }
 
-fn meter_cpu_still(api: &Api, kind: &str, key: Key) -> bool {
-    kind == "cpu" && key.3 == Guides::BalancedPrefilter && key.6.is_none() && api.oidnSetFilterFloat.is_some()
+fn meter_cpu_still(api: &Api, kind: &str, key: Key, still: bool) -> bool {
+    kind == "cpu"
+        && (still || key.3 == Guides::BalancedPrefilter)
+        && key.6.is_none()
+        && api.oidnSetFilterFloat.is_some()
 }
 
 #[test]
@@ -1333,31 +1352,33 @@ fn cpu_still_metering_matches_fixed_region_scale_after_exposure_changes() {
     let mut d = device().expect("OIDN").lock().unwrap();
     assert_eq!(d.kind, "cpu");
     let (w, h) = (96, 80);
-    let mut key = (w, h, 6, Guides::BalancedPrefilter, true, true, None);
-    assert!(meter_cpu_still(d.api, d.kind, key));
-    let a = vec![[0.5; 3]; w * h];
-    let n = vec![[0., 0., 1.]; w * h];
-    for exposure in [0.125, 16., 0.125] {
-        let color: Vec<_> = (0..w * h).map(|i| [exposure * (i % 11) as f32; 3]).collect();
-        let mut render = |k| unsafe {
-            run(
-                &mut d,
-                false,
-                k,
-                &color,
-                Some(&a),
-                Some(&n),
-                Some(0),
-                &Err::<(), String>,
-            )
-            .unwrap()
-            .expect("CPU still plan")
-        };
-        key.6 = None;
-        let full = render(key);
-        key.6 = Some(crate::denoiser::oidn_autoexposure(w, h, &color).to_bits());
-        let region = render(key);
-        assert!(full == region, "changed exposure was not applied to a reused plan");
+    for (quality, guides) in [
+        (4, Guides::Noisy),
+        (6, Guides::Prefilter),
+        (6, Guides::BalancedPrefilter),
+    ] {
+        let mut key = (w, h, quality, guides, true, true, None);
+        assert!(meter_cpu_still(d.api, d.kind, key, true));
+        let a = vec![[0.5; 3]; w * h];
+        let n = vec![[0., 0., 1.]; w * h];
+        for exposure in [0.125, 16., 0.125] {
+            let color: Vec<_> = (0..w * h).map(|i| [exposure * (i % 11) as f32; 3]).collect();
+            let mut render = |k, seed| unsafe {
+                run(&mut d, false, k, &color, Some(&a), Some(&n), seed, &Err::<(), String>)
+                    .unwrap()
+                    .expect("CPU still plan")
+            };
+            key.6 = None;
+            let full = render(key, Some(0));
+            key.6 = Some(crate::denoiser::oidn_autoexposure(w, h, &color).to_bits());
+            let region = render(key, Some(0));
+            assert!(full == region, "changed exposure was not applied to a reused plan");
+            if guides == Guides::Noisy {
+                key.6 = None;
+                let _ = render(key, None);
+                assert!(d.plans.iter().any(|p| p.key == key && !p.meter_still));
+            }
+        }
     }
 }
 
