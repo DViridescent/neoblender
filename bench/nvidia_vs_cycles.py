@@ -11,6 +11,10 @@ Round 2 adds adaptive sampling on both sides (stages nb_adapt / cyc_adapt: NeoBl
 Cycles noise thresholds, larger maximum sample counts) and a tier table: the quality NeoBlender reaches at 4 / 16 /
 128 fixed samples (own reference), and the fastest configuration of each renderer that reaches it.
 
+Stage png uses ref, nb_adapt (0.01, optix) and cycles. It compares direct PNG wall times at common caps
+and finds the fastest measured NeoBlender cap matching BOTH Cycles PSNR and SSIM at --png-target.
+It excludes startup and scene parsing. The traditional report below uses different timing and quality rules.
+
 Run on the GPU machine (needs numpy, pillow, scikit-image; NEOBLENDER_BLENDER pointing at the Blender binary):
   cargo build --release -p neoblender-cli --features cuda --bin neoblender
   cargo build --release -p neoblender-render --features cuda --example gpu_bench
@@ -18,6 +22,8 @@ Run on the GPU machine (needs numpy, pillow, scikit-image; NEOBLENDER_BLENDER po
 """
 
 import argparse
+import csv
+import hashlib
 import json
 import math
 import os
@@ -77,6 +83,8 @@ def nvidia(cmd, env):
     if [row.get("spp") for row in rows] != spps:
         raise RuntimeError(f"Missing or unexpected sample counts for {cmd[2]}: expected {spps}")
     for row in rows:
+        if (row.get("scene"), row.get("w"), row.get("h")) != (Path(cmd[2]).stem, int(cmd[3]), int(cmd[4])):
+            raise RuntimeError(f"Wrong scene or dimensions for {cmd[2]}")
         if cmd[1] == "still":
             ok = row.get("device") == "optix"
         else:
@@ -94,12 +102,21 @@ def cycles(blend, args):
     if optix:
         args = dict(args, single_gpu=True)
         args.setdefault("dither", 0)
+        args.setdefault("threshold", 0.01)
     txt = sh([BLENDER, "-b", "--python-exit-code", "1", blend, "--python", CYC, "--", json.dumps(args)])
     rows = jsonl(txt, "CYCLESJSON ")
     if not rows:
         raise RuntimeError("no CYCLESJSON from Blender: " + "\n".join(txt.splitlines()[-8:]))
-    if optix and any(r.get("device") != "OPTIX" or len(r.get("gpus", [])) != 1 for r in rows):
-        raise RuntimeError(f"Expected exactly one OptiX device for {blend}")
+    if optix:
+        caps = args["spp"] if args["mode"] == "still" else [args["spp"]]
+        if [r.get("spp") for r in rows] != caps:
+            raise RuntimeError(f"Missing or unexpected Cycles sample counts for {blend}")
+        for r in rows:
+            if ((r.get("scene"), r.get("w"), r.get("h")) != (args["stem"], args["w"], args["h"]) or
+                    r.get("device") != "OPTIX" or len(r.get("gpus", [])) != 1 or
+                    r.get("denoiser") != args.get("denoiser", "OPTIX") or
+                    (r["denoiser"] != "NONE" and not r.get("denoise_gpu"))):
+                raise RuntimeError(f"Expected one OptiX device and the requested GPU filter for {blend}: {r}")
     return rows
 
 
@@ -193,6 +210,8 @@ def main():
     ap.add_argument("--w", type=int, default=1280)
     ap.add_argument("--h", type=int, default=720)
     ap.add_argument("--ref-spp", type=int, default=8192)
+    ap.add_argument("--nb-ref-seed", type=int, default=43601, help="independent still reference sequence")
+    ap.add_argument("--png-target", type=int, default=64, help="Cycles sample cap whose PSNR and SSIM must both pass")
     ap.add_argument("--nb-spp", default="1,2,4,8,16,32,64,128")
     ap.add_argument("--cyc-spp", default="4,8,16,32,64,128,256,512,1024")
     ap.add_argument("--runs", type=int, default=4)
@@ -242,7 +261,8 @@ def main():
         # NeoBlender's own converged image (no denoiser): the reference for "error against its own answer".
         (out / "nbref").mkdir(exist_ok=True)
         for s in scenes:
-            rows = nvidia([GB, "still", STILLS[s], W, H, a.ref_spp, 1, out / "nbref"], dict(env, DENOISE="0", NB_ADAPTIVE="0"))
+            rows = nvidia([GB, "still", STILLS[s], W, H, a.ref_spp, 1, out / "nbref"],
+                          dict(env, DENOISE="0", NB_ADAPTIVE="0", SEED=str(a.nb_ref_seed)))
             res.setdefault(s, {})["nbref"] = rows[0]
             print("nbref", s, round(res[s]["nbref"]["first_ms"]), flush=True)
             save()
@@ -272,7 +292,7 @@ def main():
             for thr in a.nb_adapt.split(","):
                 key = f"nb_{den}_a{thr}"
                 (out / key).mkdir(exist_ok=True)
-                e = dict(env, NB_DENOISER=den, NB_ADAPTIVE=thr, HB_DEBUG="1")
+                e = dict(env, NB_DENOISER=den, NB_ADAPTIVE=thr, NB_ADAPTIVE_MIN="0")
                 for s in scenes:
                     rows = nvidia([GB, "still", STILLS[s], W, H, a.nb_adapt_spp, a.runs, out / key], e)
                     res.setdefault(s, {})[key] = rows
@@ -330,9 +350,67 @@ def main():
                                                                        every=a.every))[0]
                     print("anim cycles", s, den, spp, rec[f"cyc_{den.lower()}_{spp}"]["total_render_ms"], flush=True)
                     save()
+    if "png" in stages:
+        png_report(out, res, scenes, a.png_target)
     if "report" in stages:
         report(out, res, scenes, a)
         save()
+
+
+def png_report(out, results, scenes, target):
+    """Measured wall time through PNG, with a common undenoised Cycles reference.
+    Use measured caps, never interpolate. A miss stays in the table with blank times.
+    """
+    def points(rows, scene, device, denoiser, ref):
+        ret = {}
+        for row in rows:
+            n, ms = row["spp"], row["warm_with_png_ms"]
+            if (row["device"] != device or row["denoiser"] != denoiser or row["scene"] != scene
+                    or (row["w"], row["h"]) != (ref["w"], ref["h"]) or n in ret or n <= 0
+                    or not ms or not math.isfinite(ms) or ms <= 0):
+                raise ValueError(f"Invalid or duplicate PNG measurement for {scene} at {n} spp")
+            if device == "OPTIX" and (not row["adaptive"] or not row["denoise_gpu"] or not row["persistent"]
+                                      or row["gpus"] != ref["gpus"] or row["blender"] != ref["blender"]
+                                      or row["dither"] != 0 or row["adaptive_min"] != 0
+                                      or not math.isclose(row["threshold"], 0.01, abs_tol=1e-7)):
+                raise ValueError(f"Unexpected Cycles configuration for {scene}")
+            if device == "optix" and (not row["denoise"] or row["glass_samples"] != 0):
+                raise ValueError(f"Unexpected filter or glass sample override for {scene}")
+            q = metrics(row["png"], ref["png"])
+            ret[n] = dict(scene=scene, spp=n, ms=ms, **q, sha256=hashlib.sha256(Path(row["png"]).read_bytes()).hexdigest())
+        return ret
+
+    def save(name, rows):
+        with (out / name).open("w", newline="") as f:
+            writer = csv.DictWriter(f, rows[0].keys(), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+
+    caps, matches, pairs = [], [], []
+    for scene in scenes:
+        data = results[scene]
+        ref = data["ref"]
+        if (ref["scene"] != scene or ref["device"] != "OPTIX" or ref["adaptive"] or ref["denoiser"] != "NONE"
+                or ref["dither"] != 0 or len(ref["gpus"]) != 1 or ref["spp"] <= target):
+            raise ValueError(f"Invalid Cycles reference for {scene}")
+        nb = points(data["nb_optix_a0.01"], scene, "optix", "optix", ref)
+        cy = points(data["cyc_optix"], scene, "OPTIX", "OPTIX", ref)
+        if target not in nb or target not in cy:
+            raise ValueError(f"Missing {target} spp OptiX pair for {scene}")
+        caps.extend(nb[n] for n in sorted(nb))
+        for n in sorted(nb.keys() & cy.keys()):
+            a, b = nb[n], cy[n]
+            pairs.append(dict(scene=scene, spp=n, nb_ms=a["ms"], cycles_ms=b["ms"], ratio=b["ms"] / a["ms"],
+                              nb_db=a["psnr"], cycles_db=b["psnr"], nb_ssim=a["ssim"], cycles_ssim=b["ssim"]))
+        t = cy[target]
+        hits = [v for v in nb.values() if v["psnr"] >= t["psnr"] and v["ssim"] >= t["ssim"]]
+        v = min(hits, key=lambda x: x["ms"], default={})
+        matches.append(dict(scene=scene, target_spp=target, target_db=t["psnr"], target_ssim=t["ssim"],
+                            cycles_ms=t["ms"], nb_spp=v.get("spp"), nb_ms=v.get("ms"), nb_db=v.get("psnr"),
+                            nb_ssim=v.get("ssim"), ratio=t["ms"] / v["ms"] if v else None))
+    save("optix-caps.csv", caps)
+    save("optix-pairs.csv", pairs)
+    save("matched.csv", matches)
 
 
 def time_for(target, curves):
