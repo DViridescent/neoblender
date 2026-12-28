@@ -1801,13 +1801,17 @@ class World(Record):
         super().__setattr__(key,value)
 
 
-def capture(src):
-    # Fallback before executing scripts importing modules beyond the native subset. Scripts are trusted
-    # input, not a security boundary; exporting is deferred so failed attempts cannot leave half-built files.
-    Registry.attempted_custom_nodes=False;Unsupported.raised=[]
+def _validated_script(src):
+    """Validate the entire tree before considering any mesh loop rewrites."""
     tree=ast.parse(src)
     modules=('bpy','math','mathutils','bmesh','bpy_extras','bpy_extras.anim_utils','os','os.path')
+    loops = []
+    recalc = False
     for n in ast.walk(tree):
+        if isinstance(n, ast.For):
+            loops.append(n)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'recalc_face_normals':
+            recalc = True
         if isinstance(n, ast.Import) and any(x.name not in modules for x in n.names): raise Unsupported('external import')
         if isinstance(n, ast.ImportFrom) and n.module not in modules: raise Unsupported(f'import {n.module}')
         if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='__import__' and len(n.args)==1 and not n.keywords and isinstance(n.args[0],ast.Constant) and n.args[0].value in modules:continue
@@ -1816,8 +1820,8 @@ def capture(src):
     # tessellation. Lower only recognized loops whose loop variable is never read
     # elsewhere, so a deferred modifier does not fabricate Python topology.
     uniform={}
-    for n in ast.walk(tree):
-        if not isinstance(n,ast.For) or n.orelse or not isinstance(n.target,ast.Name) or not isinstance(n.iter,ast.Attribute) or len(n.body)!=1:continue
+    for n in loops:
+        if n.orelse or not isinstance(n.target,ast.Name) or not isinstance(n.iter,ast.Attribute) or len(n.body)!=1:continue
         a=n.body[0]
         if isinstance(a,ast.Assign) and len(a.targets)==1 and isinstance(a.value,ast.Constant) and type(a.value.value) is bool:
             t=a.targets[0]
@@ -1828,6 +1832,9 @@ def capture(src):
             if isinstance(t,ast.Attribute) and t.attr in ('x','y','z') and isinstance(t.value,ast.Attribute) and t.value.attr=='co' and isinstance(t.value.value,ast.Name) and t.value.value.id==n.target.id:
                 if all(isinstance(e,(ast.BinOp,ast.UnaryOp,ast.Constant,ast.Name,ast.Load,ast.operator,ast.unaryop)) and not (isinstance(e,ast.Name) and e.id==n.target.id) for e in ast.walk(a.value)):
                     uniform[id(n)]=(t.value.value,ast.Tuple([ast.Constant(t.attr),a.value],ast.Load()),'__nb_translate_axis')
+    # Ordinary scripts need no liveness analysis or AST transformation.
+    if not uniform and not recalc:
+        return tree
     safe={id(v) for v,_,_ in uniform.values()}
     uses=[n for n in ast.walk(tree) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Load) and id(n) not in safe]
     nested_loads={n.id for scope in ast.walk(tree) if isinstance(scope,(ast.FunctionDef,ast.AsyncFunctionDef,ast.Lambda)) for n in ast.walk(scope) if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Load) and id(n) not in safe}
@@ -1842,13 +1849,22 @@ def capture(src):
                 return ast.copy_location(ast.Expr(ast.Call(ast.Name(helper,ast.Load()),[n.iter.value,value],[])),n)
             return self.generic_visit(n)
         def visit_Call(self,n):
-            if ast.unparse(n.func)=='bmesh.ops.recalc_face_normals' and len(n.args)==1 and isinstance(n.args[0],ast.Name) and len(n.keywords)==1 and n.keywords[0].arg=='faces':
+            if (isinstance(n.func, ast.Attribute) and n.func.attr == 'recalc_face_normals'
+                    and ast.unparse(n.func) == 'bmesh.ops.recalc_face_normals'
+                    and len(n.args) == 1 and isinstance(n.args[0], ast.Name)
+                    and len(n.keywords) == 1 and n.keywords[0].arg == 'faces'):
                 expected=ast.unparse(n.args[0])+'.faces'
                 actual=ast.unparse(n.keywords[0].value)
                 if actual in (expected,expected+'[:]',f'list({expected})'):
                     return ast.copy_location(ast.Call(ast.Name('__nb_recalc_all',ast.Load()),n.args,[]),n)
             return self.generic_visit(n)
-    tree=ast.fix_missing_locations(UniformOps().visit(tree))
+    return ast.fix_missing_locations(UniformOps().visit(tree))
+
+
+def capture(src):
+    # Scripts are trusted input. Defer exports until the entire script succeeds.
+    Registry.attempted_custom_nodes=False;Unsupported.raised=[]
+    tree=_validated_script(src)
     def uniform_smooth(mesh,state):
         if isinstance(mesh,Mesh):
             mesh.smooth=state

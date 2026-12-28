@@ -836,38 +836,49 @@ fn capture(src: &str) -> Result<(Scene, Vec<String>), String> {
 /// match Blender for a default glTF export or a render/.blend requested on the CLI.
 type Captured = (Scene, Vec<String>, [Option<String>; 2]);
 const COMPAT_SOURCE: &str = include_str!("../../../neoblender_bridge/compat.py");
-const COMPAT_BOOTSTRAP: &str = "import sys,io\nd=sys.stdin.buffer.read()\nn=int(d[:20])\n\
-sys.stdin=io.TextIOWrapper(io.BytesIO(d[20+n:]),encoding='utf-8')\n\
-exec(compile(d[20:20+n].decode('utf-8'),'compat.py','exec'),{'__name__':'__main__'})\n";
-/// stdin for `COMPAT_BOOTSTRAP`: 20-digit length of compat.py, compat.py, then the user script.
-fn compat_payload(src: &str) -> Vec<u8> {
-    let mut v = format!("{:020}", COMPAT_SOURCE.len()).into_bytes();
-    v.extend_from_slice(COMPAT_SOURCE.as_bytes());
-    v.extend_from_slice(src.as_bytes());
-    v
+const COMPAT_BYTECODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/compat.bin"));
+const COMPAT_BOOTSTRAP: &str = include_str!("bpy_bootstrap.py");
+
+#[derive(Deserialize)]
+struct CompatResponse {
+    ok: bool,
+    reason: Option<String>,
+    description: Option<Description>,
 }
-fn capture_full(src: &str) -> Result<Captured, String> {
+
+fn run_compat(src: &str, bytecode: &[u8]) -> Result<Vec<u8>, String> {
     let mut child = Command::new(std::env::var("NEOBLENDER_PYTHON").unwrap_or_else(|_| "python3".into()))
-        // compat.py (>128 KiB) exceeds Linux's per-argument limit (MAX_ARG_STRLEN) as a `-c` argument, so a
-        // small bootstrap reads it from stdin, followed by the user script, which compat.py reads as stdin.
+        // Both embedded forms exceed Linux's per-argument limit. Keep the
+        // bootstrap small and send the two lengths, adapter and script on stdin.
         .args(["-I", "-S", "-c", COMPAT_BOOTSTRAP])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
         .map_err(|e| e.to_string())?;
-    child
-        .stdin
-        .take()
-        .ok_or("python stdin")?
-        .write_all(&compat_payload(src))
-        .map_err(|e| e.to_string())?;
+    let send = |mut pipe: std::process::ChildStdin| -> std::io::Result<()> {
+        pipe.write_all(&(bytecode.len() as u32).to_le_bytes())?;
+        pipe.write_all(&(COMPAT_SOURCE.len() as u32).to_le_bytes())?;
+        pipe.write_all(bytecode)?;
+        pipe.write_all(COMPAT_SOURCE.as_bytes())?;
+        pipe.write_all(src.as_bytes())
+    };
+    let written = send(child.stdin.take().ok_or("python stdin")?);
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    let v: Value = serde_json::from_slice(&output.stdout).map_err(|e| format!("compat process: {e}"))?;
-    if v["ok"] != true {
-        return Err(v["reason"].as_str().unwrap_or("unsupported script").to_owned());
+    if !output.status.success() {
+        return Err(format!("compat process: {}", output.status));
     }
-    let description: Description = serde_json::from_value(v["description"].clone()).map_err(|e| e.to_string())?;
+    written.map_err(|e| e.to_string())?;
+    Ok(output.stdout)
+}
+
+fn capture_full(src: &str) -> Result<Captured, String> {
+    let bytes = run_compat(src, COMPAT_BYTECODE)?;
+    let response: CompatResponse = serde_json::from_slice(&bytes).map_err(|e| format!("compat process: {e}"))?;
+    if !response.ok {
+        return Err(response.reason.unwrap_or_else(|| "unsupported script".into()));
+    }
+    let description = response.description.ok_or("missing compat scene")?;
     let reasons = [
         description.default_glb_unsupported.clone(),
         description.default_render_unsupported.clone(),
@@ -1084,6 +1095,33 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn embedded_and_portable_bpy_adapters_are_equivalent() {
+        for src in [
+            "import bpy\nbpy.ops.wm.read_factory_settings(use_empty=True)\nbpy.ops.mesh.primitive_cube_add()\nbpy.context.object.name='镜头📷'",
+            "import bpy\nbpy.ops.mesh.primitive_monkey_add()",
+            "import bpy\nif",
+        ] {
+            let portable = run_compat(src, &[]).unwrap();
+            let expected: Value = serde_json::from_slice(&portable).unwrap();
+            for adapter in [COMPAT_BYTECODE, b"other-version".as_slice()] {
+                let actual: Value = serde_json::from_slice(&run_compat(src, adapter).unwrap()).unwrap();
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn ordinary_scripts_still_validate_nested_statements_and_large_inputs() {
+        let mut src = "import bpy\nbpy.ops.wm.read_factory_settings(use_empty=True)\n".to_owned();
+        src.push_str(&"# many bytes in stdin\n".repeat(9000));
+        src.push_str("bpy.ops.mesh.primitive_cube_add()\nbpy.context.object.name='镜头'\n");
+        let (scene, _) = capture(&src).unwrap();
+        assert!(scene.objects.contains_key("镜头"));
+        src.push_str("def unused():\n    import subprocess\n");
+        assert!(capture(&src).unwrap_err().contains("external import"));
+    }
+
     #[test]
     fn native_bpy_smoke() {
         let (scene, _) = capture(include_str!("../../../examples/05_bpy_compat.py")).unwrap();
