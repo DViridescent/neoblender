@@ -13,10 +13,11 @@ pub(super) struct Layer {
     pub smooth: V,
     // Smith G1 width squared, from the slope between the two normals.
     alpha2: f32,
+    smooth_weight: f32,
 }
 
 impl Layer {
-    fn new(smooth: V, mapped: V) -> Option<Self> {
+    fn new(smooth: V, mapped: V, strength: f32) -> Option<Self> {
         if smooth == mapped {
             return None;
         }
@@ -25,6 +26,7 @@ impl Layer {
         Some(Self {
             smooth,
             alpha2: alpha2.clamp(0., 1.),
+            smooth_weight: 1. - strength.clamp(0., 1.),
         })
     }
 
@@ -49,12 +51,19 @@ impl Layer {
     #[inline]
     pub fn shadow(self, wi: V, wo: V, reciprocal: bool) -> f32 {
         let out = self.visibility(wo);
-        if !reciprocal || out == 0. {
+        if !reciprocal {
             return out;
         }
+        // The bump node mixes a smooth and a tilted normal. Even an
+        // arbitrarily weak tilt can give G2 near zero at grazing angles.
+        // Never mask the smooth fraction of the substrate, in either
+        // direction. Full strength retains the original Smith factor.
         let inc = self.visibility(wi);
+        if inc == 0. || out == 0. {
+            return self.smooth_weight;
+        }
         let both = inc * out;
-        both / (inc + out - both)
+        (both / (inc + out - both)).max(self.smooth_weight)
     }
 }
 
@@ -136,10 +145,12 @@ pub(super) fn surface(
         ng,
         width: path_len * ctx.pixel_spread,
     };
+    let mut weight = 0.;
     let (base, rough) = if mi.has_proc {
         let hit = footprint(&ctx.obj_inv[tri.obj_idx as usize]);
         let height = match mi.bump {
             Some((strength, distance)) if bump_on => hit.sample(&mut n, 0.1, strength, distance, |points| {
+                weight = strength;
                 crate::cycles_tex::heights_at(&m.procedural, points, 0.)
             }),
             _ => crate::cycles_tex::heights_at(&m.procedural, [hit.co], 0.)[0],
@@ -150,6 +161,7 @@ pub(super) fn surface(
         let hit = footprint(inv);
         let height = match g.bump {
             Some(b) if bump_on => hit.sample(&mut n, b.filter_width, b.strength, b.distance, |points| {
+                weight = b.strength;
                 crate::cycles_tex::graph_samples(g, points)
             }),
             _ => noise_graph_fac(g, hit.co),
@@ -158,7 +170,7 @@ pub(super) fn surface(
     } else {
         (m.base_color, m.roughness)
     };
-    let bump = Layer::new(smooth, n);
+    let bump = Layer::new(smooth, n, weight);
     // Tangent-space maps expect the mesh's original orientation.
     let mut surf = mi.surface(tri, uv[0], uv[1], base, rough, face(n));
     surf.normal = face(surf.normal);
@@ -233,14 +245,14 @@ mod tests {
             let mut n = normal;
             assert_eq!(hit.sample(&mut n, 0.1, weight, 0.1, |_| values), values[0]);
             assert_eq!(n, normal);
-            assert!(Layer::new(normal, n).is_none());
+            assert!(Layer::new(normal, n, weight).is_none());
         }
     }
 
     #[test]
     fn reciprocal_shadow_treats_both_directions_equally() {
         let z = [0., 0., 1.];
-        let layer = Layer::new(z, normalize([1., 0., 1.])).unwrap();
+        let layer = Layer::new(z, normalize([1., 0., 1.]), 1.).unwrap();
         let wi = normalize([1., 0., 0.2]);
         let wo = normalize([0., -0.4, 0.1]);
         let g = layer.shadow(wi, wo, true);
@@ -253,10 +265,25 @@ mod tests {
     }
 
     #[test]
+    fn weak_bumps_cannot_blacken_a_grazing_smooth_surface() {
+        let n = [0., 0., 1.];
+        let hit = normalize([1., 0., 0.001]);
+        let mapped = normalize([0.05, 0., 1.]);
+        let weak = Layer::new(n, mapped, 0.1).unwrap();
+        let full = Layer::new(n, mapped, 1.).unwrap();
+        assert!(full.shadow(hit, n, true) < 0.2);
+        assert_eq!(weak.shadow(hit, n, true), 0.9);
+        assert_eq!(weak.shadow(n, hit, true), 0.9);
+        assert_eq!(weak.shadow(n, n, true), 1.);
+        // The single-direction renderer matches the bump-node convention.
+        assert_eq!(weak.shadow(n, hit, false), full.shadow(n, hit, false));
+    }
+
+    #[test]
     fn bump_masks_diffuse_energy_without_changing_its_pdf_or_the_coat_normal() {
         let smooth = [0., 0., 1.];
         let n = normalize([1., 0., 1.]);
-        let layer = Layer::new(smooth, n).unwrap();
+        let layer = Layer::new(smooth, n, 1.).unwrap();
         assert_eq!(layer.visibility(smooth), 1.);
         assert_eq!(layer.visibility([1., 0., 0.]), 0.);
         assert_eq!(layer.visibility(neg(n)), 0.);
