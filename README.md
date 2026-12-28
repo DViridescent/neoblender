@@ -8,19 +8,19 @@ Models, images and animations for AI agents and pipelines. One Rust CLI with MCP
 <p align="center">
   <a href="docs/images/readme/scenes/solstice.nb"><img src="docs/images/readme/solstice.png" width="100%" alt="Solstice. A gold armillary surrounds a teal marble globe in a flooded observatory. Reflections of the arches and lamps ripple across the water. Open the scene source."></a><br>
   <a href="#benchmarks"><picture>
-    <source media="(max-width: 640px)" srcset="docs/benchmarks/2026-12-27/speed-en-mobile.svg">
-    <img src="docs/benchmarks/2026-12-27/speed-en.svg" width="100%" alt="Six bpy scripts exported GLB at 12.1–15.8× Blender’s speed with fresh processes. On three CPU stills at a 128 spp cap, NeoBlender ran at 1.55–1.79× Cycles speed and used 50.3–50.7% less peak process memory.">
+    <source media="(max-width: 640px)" srcset="docs/benchmarks/2026-12-28/speed-en-mobile.svg">
+    <img src="docs/benchmarks/2026-12-28/speed-en.svg" width="100%" alt="Six supported bpy jobs ran at 21.7–26.7× Blender’s speed with fresh processes. At a 128 spp cap three CPU renders ran at 1.58–1.81× Cycles speed with 50.6–51.4% lower peak RSS.">
   </picture></a>
 </p>
 
 <p align="center"><sub><a href="docs/images/readme/scenes/solstice.nb">Solstice</a> · rendered in NeoBlender at 1600 × 640, 96 spp · no external assets<br>
-Figures below the image come from <a href="docs/benchmarks/2026-12-27/README.md">separate tests</a> on a Mac mini M4 Pro, <a href="https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068">9474ce93</a> vs Blender 5.3.0. <a href="https://ycfadzbaog3jkkzv-pg.agentspace.page/#en">Compare the original frames</a>.</sub></p>
+Figures come from <a href="docs/benchmarks/2026-12-28/README.md">separate tests</a> against Blender 5.3.0 on an M4 Pro. <a href="https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en">Drag to compare all three scenes</a>.</sub></p>
 
 ## Why NeoBlender
 
 - **Building with an agent?** Ask for a five-hole plate. In one call, get a GLB, a dimensioned SVG, four views and a JSON report that confirms the mesh is watertight. [Inspect the actual files](#one-command-four-deliverables).
-- **Running a queue of small jobs?** Six supported `bpy` scripts wrote GLBs in **46–49 ms** each, including startup. A resident Blender won four of the six jobs. [See both baselines](#script-to-glb).
-- **Rendering without a GPU?** The camera below took **17.78 s and 528 MiB** on four CPU threads. Cycles took **27.50 s and 1,072 MiB**. The lens highlights differ. [Inspect the PNGs](#cpu-rendering).
+- **Exporting a set of models?** Six supported Python scripts produced six GLBs in **58 ms** with one command. Blender took **385 ms** for the same scripts in an open session. [See individual and batch timings](#script-to-glb).
+- **Rendering on a CPU?** The camera below took **18.25 s and 526 MiB** on four threads. Cycles took **28.88 s and 1,082 MiB**. [Zoom into the lens reflections](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/amber/128/cycles/6/1).
 - **Handing work to an artist?** Export an editable `.blend` through Blender. Keep using Blender for interactive modeling, simulation and complex node graphs.
 
 Write a compact `.nb` scene or run a [supported Python script](docs/BPY_COMPAT.md). Native modeling, checks, GLB export and path tracing work without a Blender installation.
@@ -93,71 +93,69 @@ neoblender bpy examples/05_bpy_compat.py --native-only --json --out out/part.glb
 
 ## Benchmarks
 
-We ran **137 processes** on one 64 GB Mac mini M4 Pro. The tests compare [NeoBlender `9474ce93`](https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068) with Blender 5.3.0. Times include startup, reading the input and writing the result. Each ratio divides Blender’s median time by NeoBlender’s.
+**[Compare the three renders at 1×, 3× or 6×](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en)** · [Method and 27 PNGs](docs/benchmarks/2026-12-28/README.md) · [Raw timings](docs/benchmarks/2026-12-28/metrics.csv) · [Recalculate the scores](docs/benchmarks/2026-12-28/verify.py)
 
-[Method and all 27 PNGs](docs/benchmarks/2026-12-27/README.md) · [Raw timings](docs/benchmarks/2026-12-27/metrics.csv) · [Results JSON](docs/benchmarks/2026-12-27/results.json) · [Recompute the scores](docs/benchmarks/2026-12-27/verify.py)
+Blender 5.3.0 and NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) ran on one Mac mini M4 Pro with 64 GiB. Times include launch, input and output unless marked resident. Ratios use median elapsed times.
 
 ### CPU rendering
 
-**Look at the lens, the fan grille and the dial in the background.** Click either image for the original 800 × 600 PNG. Both engines used four render threads, AgX, a 128 samples-per-pixel cap, adaptive sampling at 0.01 and OIDN High with accurate prefiltering. Numbers are medians of two runs in reverse order. Memory is peak process RSS.
-
-**[Compare NeoBlender and Cycles online](https://ycfadzbaog3jkkzv-pg.agentspace.page/#en)**. Drag the divider and zoom in 3× or 6× to inspect details. To compare offline, clone the repository and open [compare.html](docs/benchmarks/2026-12-27/compare.html) in a browser.
+Both engines used four CPU render threads, AgX, adaptive sampling and OIDN. At a **128 spp cap** both used High quality and Accurate prefiltering. Click a render for the original 800 × 600 PNG.
 
 <table>
-  <tr><th width="50%">NeoBlender</th><th width="50%">Cycles</th></tr>
-  <tr><td colspan="2" align="center"><b>Amber · F20</b> &nbsp; · &nbsp; 1.55×</td></tr>
+  <tr><th width="50%">NeoBlender</th><th width="50%">Blender Cycles</th></tr>
+  <tr><td colspan="2" align="center"><a href="https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/amber/128/cycles/3/0"><b>Amber · F20</b></a> &nbsp; · &nbsp; 1.58×</td></tr>
   <tr>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/amber-n128.png"><img src="docs/benchmarks/2026-12-27/images/amber-n128.png" width="100%" alt="NeoBlender · Silver camera, leather grain and lens reflections"></a><br><b>17.78 s</b><br>528 MiB</td>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/amber-c128.png"><img src="docs/benchmarks/2026-12-27/images/amber-c128.png" width="100%" alt="Cycles · Silver camera, leather grain and lens reflections"></a><br><b>27.50 s</b><br>1,072 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-28/images/amber-128.png"><img src="docs/benchmarks/2026-12-28/images/amber-128.png" width="100%" alt="NeoBlender · Amber · F20 · 128 spp"></a><br><b>18.25 s</b> · 526 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/amber-c128.png"><img src="docs/benchmarks/2026-12-27/images/amber-c128.png" width="100%" alt="Cycles · Amber · F20 · 128 spp"></a><br><b>28.88 s</b> · 1,082 MiB</td>
   </tr>
-  <tr><td colspan="2" align="center"><b>Zephyr · F20</b> &nbsp; · &nbsp; 1.61×</td></tr>
+  <tr><td colspan="2" align="center"><a href="https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/128/cycles/3/0"><b>Zephyr · F20</b></a> &nbsp; · &nbsp; 1.66×</td></tr>
   <tr>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/zephyr-n128.png"><img src="docs/benchmarks/2026-12-27/images/zephyr-n128.png" width="100%" alt="NeoBlender · Gold grille and orange fan blades"></a><br><b>13.23 s</b><br>528 MiB</td>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/zephyr-c128.png"><img src="docs/benchmarks/2026-12-27/images/zephyr-c128.png" width="100%" alt="Cycles · Gold grille and orange fan blades"></a><br><b>21.25 s</b><br>1,062 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-28/images/zephyr-128.png"><img src="docs/benchmarks/2026-12-28/images/zephyr-128.png" width="100%" alt="NeoBlender · Zephyr · F20 · 128 spp"></a><br><b>13.11 s</b> · 525 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/zephyr-c128.png"><img src="docs/benchmarks/2026-12-27/images/zephyr-c128.png" width="100%" alt="Cycles · Zephyr · F20 · 128 spp"></a><br><b>21.81 s</b> · 1,073 MiB</td>
   </tr>
-  <tr><td colspan="2" align="center"><b>Relay · F30</b> &nbsp; · &nbsp; 1.79×</td></tr>
+  <tr><td colspan="2" align="center"><a href="https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/relay/128/cycles/3/0"><b>Relay · F30</b></a> &nbsp; · &nbsp; 1.81×</td></tr>
   <tr>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/relay-n128.png"><img src="docs/benchmarks/2026-12-27/images/relay-n128.png" width="100%" alt="NeoBlender · Silver dial in focus between two soft colored dials"></a><br><b>13.43 s</b><br>531 MiB</td>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/relay-c128.png"><img src="docs/benchmarks/2026-12-27/images/relay-c128.png" width="100%" alt="Cycles · Silver dial in focus between two soft colored dials"></a><br><b>24.06 s</b><br>1,070 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-28/images/relay-128.png"><img src="docs/benchmarks/2026-12-28/images/relay-128.png" width="100%" alt="NeoBlender · Relay · F30 · 128 spp"></a><br><b>13.37 s</b> · 533 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/relay-c128.png"><img src="docs/benchmarks/2026-12-27/images/relay-c128.png" width="100%" alt="Cycles · Relay · F30 · 128 spp"></a><br><b>24.19 s</b> · 1,080 MiB</td>
   </tr>
 </table>
 
-**What do you give up?** These settings cut elapsed time by **35–44%** and peak memory by **about half**. Cycles had lower image error in all three frames. Against each engine’s own 512-sample reference, NeoBlender’s error was 2–5% higher. Against one shared Cycles reference the gap grew to 10–21%, including differences in materials, lighting and display.
+**How close are the images?** On these frames NeoBlender used **50.6–51.4% less peak memory**. Measured against the same 512-sample Cycles reference, the new images still have 3–14% higher luma error than Cycles at 128. Scene conversion, shading and filtering all contribute. Cycles loaded a preconverted `.blend`. NeoBlender read the `.nb` source.
 
-<details>
-<summary>Image error, lower sample counts and choosing a denoiser</summary>
+**At 12 spp** the new CPU defaults reduced luma error by **21–22%** against the same earlier NeoBlender reference. The cost was 0.17–0.23 s and roughly 230 MiB extra per image. [Compare the gold rim before and after](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/12/old/6/0). With Cycles as the common reference, NeoBlender was closer in Amber and Relay. Cycles was closer in Zephyr.
 
-| Frame | Neo vs own | Neo vs Cycles | Cycles vs own |
-|:--|--:|--:|--:|
-| Amber | 1.63 | 1.87 | 1.55 |
-| Zephyr | 1.97 | 2.25 | 1.87 |
-| Relay | 1.07 | 1.16 | 1.05 |
+| CPU preview · 12 spp cap | NeoBlender | Cycles | Luma error · Neo / Cycles¹ |
+| :-- | --: | --: | --: |
+| [Amber · F20](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/amber/12/cycles/3/0) | 2.17 s | 3.73 s | 2.757 / 2.772 |
+| [Zephyr · F20](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/12/cycles/3/0) | 1.86 s | 3.31 s | 3.058 / 2.918 |
+| [Relay · F30](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/relay/12/cycles/3/0) | 1.54 s | 3.30 s | 2.017 / 2.090 |
 
-The values are luma RMSE on an 8-bit display scale. Lower is better. The 512-sample references still contain noise. The [full comparison](docs/benchmarks/2026-12-27/README.md) also measures isolated bright pixels and shows the 12, 16, 24 and 128 sample results.
+¹ Lower luma RMSE means closer to the same Cycles 512 reference. Both sides used adaptive sampling. Equal caps do not guarantee equal ray counts. [See the 17 additional frames](docs/benchmarks/2026-12-28/validation.csv) and [the earlier 12–128 spp sweep](docs/benchmarks/2026-12-27/README.md).
 
-- **Fast previews.** With both caps at 12, NeoBlender’s automatic CPU filter chose Fast and Cycles chose High. Speed was 1.88–2.35×, with 20–23% higher error against each engine’s own reference.
-- **Cleaner previews.** Try `NB_DENOISER=quality` and `-s 16`. This took 21–33% less time than Cycles at 12 on the three frames above. Against the shared Cycles reference, only Relay scored better.
-
-Cycles loaded an already converted `.blend`. NeoBlender loaded the `.nb` source. Conversion time was excluded. The sample caps here differ from the factory Cycles cap of 4096. All three stills have zero shutter duration.
-
-</details>
+**Need a 4K still?** Limiting CPU denoiser scratch reduced Zephyr's peak RSS from **3,807 to 1,921 MiB** at 3840 × 2160, 12 spp, High with Accurate prefiltering. The PNG was byte-identical. Elapsed time rose from 34.87 to 36.12 s. [Before and after within NeoBlender](docs/benchmarks/2026-12-28/memory.csv).
 
 ### Script to GLB
 
-The **same six Python files** ran through `neoblender bpy --native-only` and Blender’s Python runtime. Times are in **milliseconds**. Blender’s two numbers show a fresh launch and the script alone in a resident process. The ratio compares fresh launches. Bold marks the fastest way to run each job.
+Six supported scripts ran in one command in **58.3 ms**. Starting NeoBlender once per script took 196.5 ms total. Running the scripts inside a resident Blender took 384.5 ms. Batch mode keeps each script in its own process and matched the six separate native GLBs byte for byte. [How batch mode works](docs/BPY_COMPAT.md#export-a-group-of-scripts).
 
-| Script and speedup | Neo | Blender fresh / warm |
-|:--|--:|--:|
-| [Five-hole plate](docs/benchmarks/2026-12-27/inputs/hs01_plate_holes.py) · 15.75× | **48.5** | 764.6 / 220.6 |
-| [Snowman](docs/benchmarks/2026-12-27/inputs/sc05_snowman.py) · 12.67× | **48.0** | 608.4 / 59.1 |
-| [Product setup](docs/benchmarks/2026-12-27/inputs/ml01_product_shot.py) · 12.35× | 47.7 | 589.2 / **38.6** |
-| [Aligned shelves](docs/benchmarks/2026-12-27/inputs/sc02_shelf_align.py) · 12.13× | 47.8 | 579.3 / **32.1** |
-| [Beveled block](docs/benchmarks/2026-12-27/inputs/hs02_rounded_block.py) · 12.40× | 46.4 | 575.7 / **28.3** |
-| [Cube](docs/benchmarks/2026-12-27/inputs/cube.py) · 12.45× | 46.1 | 574.1 / **27.3** |
+```bash
+neoblender bpy --batch models docs/benchmarks/2026-12-27/inputs/*.py --json
+```
 
-A queue that launches Blender per task pays for startup every time. If Blender is already open, a simple cube is quicker there. For the five Boolean cuts, NeoBlender still took **48.5 ms vs 220.6 ms** in a warm Blender.
+Use a new directory and trusted scripts. These are medians. The first batch launch took 3.25 s, followed by 11 runs at 53–71 ms. [Startup measurements](docs/benchmarks/2026-12-28/startup.csv).
 
-The [direct DSL version](docs/benchmarks/2026-12-27/inputs/plate.nb) took **5.15 ms** for GLB alone, median of eight launches. Its bounds and volume matched the plate within measurement tolerance. Triangulation differed (736 vs 765 triangles). Preview and drawing time are extra.
+| Individual script · ms | Neo | Blender fresh | Blender resident |
+| :-- | --: | --: | --: |
+| [Five-hole plate](docs/benchmarks/2026-12-27/inputs/hs01_plate_holes.py) | **32.6** | 870.5 | 221.7 |
+| [Snowman](docs/benchmarks/2026-12-27/inputs/sc05_snowman.py) | **32.5** | 710.4 | 54.9 |
+| [Product setup](docs/benchmarks/2026-12-27/inputs/ml01_product_shot.py) | **31.3** | 678.3 | 34.7 |
+| [Aligned shelves](docs/benchmarks/2026-12-27/inputs/sc02_shelf_align.py) | 30.7 | 676.8 | **26.8** |
+| [Beveled block](docs/benchmarks/2026-12-27/inputs/hs02_rounded_block.py) | 29.1 | 674.3 | **23.8** |
+| [Cube](docs/benchmarks/2026-12-27/inputs/cube.py) | 30.7 | 672.8 | **22.1** |
+
+For single scripts an open Blender is still faster on the cube, the beveled block and the shelves. Native export covers a [subset of bpy](docs/BPY_COMPAT.md). Mesh topology can differ between engines. Use `--blender-only` when you need Blender’s exact behavior.
+
+In the [earlier test](docs/benchmarks/2026-12-27/README.md), the [direct DSL version](docs/benchmarks/2026-12-27/inputs/plate.nb) took **5.15 ms** for GLB alone, median of eight launches. Its bounds and volume matched the plate within measurement tolerance. Triangulation differed (736 vs 765 triangles). Preview and drawing time are extra.
 
 ### Agents
 
@@ -569,7 +567,7 @@ flowchart LR
 - [Architecture](docs/ARCHITECTURE.md) · [NVIDIA backend](docs/NVIDIA.md) · [PBR parity with Cycles](docs/PBR_PARITY.md) · [bpy compatibility](docs/BPY_COMPAT.md) · [Older benchmarks (round 4, M4 Max)](docs/BENCHMARKS.md)
 - [Agent DSL reference](SKILL.md) · [GBNF grammar](grammar/neoblender.gbnf) · [three.js interop](interop/three/README.md) · [LLM eval harness](bench/eval/README.md)
 - [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
-- [CPU rendering](docs/CPU_RENDERING.md) · [Web export](interop/web/README.md) · [Benchmark data and images](docs/benchmarks/2026-12-27/README.md) · [Gallery scenes](docs/images/readme/scenes) · [Historical chart scripts](docs/images/readme/src)
+- [CPU rendering](docs/CPU_RENDERING.md) · [Web export](interop/web/README.md) · [Benchmark data and images](docs/benchmarks/2026-12-28/README.md) · [Gallery scenes](docs/images/readme/scenes) · [Historical chart scripts](docs/images/readme/src)
 
 ## License
 

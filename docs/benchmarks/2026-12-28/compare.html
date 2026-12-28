@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>NeoBlender / Blender Cycles · CPU comparison</title>
+<style>
+:root{--paper:#0b1213;--panel:#111e20;--white:#f1f3ec;--text:#b6c6c5;--muted:#98afad;--mint:#85e5c6;--peach:#ffc599;--line:#2b3c3c;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",Arial,sans-serif;background:var(--paper);color:var(--white);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body,h1,h2,p,figure{margin:0}
+body{font-size:15px;line-height:1.5}
+[hidden]{display:none!important}
+main{max-width:1390px;margin:auto;padding:0 clamp(14px,3.5vw,54px) 48px}
+header,.line,.bar,.meta,.names,.actions,.tool,.tabs,.compare,.headline,.stat,.pair,.buttons{display:flex;align-items:center}
+header,.line,.bar,.meta,.names,.headline,.stat,.actions{justify-content:space-between}
+header{padding:21px 0;border-bottom:1px solid var(--line);gap:12px}
+.brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:690;letter-spacing:-.6px}
+.brand small, .eyebrow{font-size:11px;line-height:1.35;color:var(--muted);font-weight:640;letter-spacing:.14em;text-transform:uppercase}
+.brand small{border-left:1px solid #455756;padding-left:14px;margin-left:5px}
+.buttons,.tool{gap:8px}
+header a{margin-right:10px}
+a{text-decoration:none;color:var(--mint)}
+a:hover{text-decoration:underline}
+button,input,select{font:inherit}
+button,select{border:1px solid var(--line);background:#132022;color:var(--text);border-radius:8px;cursor:pointer;padding:8px 13px;font-size:14px;line-height:1.25;min-height:37px}
+button:hover,select:hover{color:white;border-color:#597873;background:#213436}
+button[aria-pressed=true]{color:var(--white);border-color:#5f9889;background:#1e3734}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--peach);outline-offset:3px}
+.bar{margin:19px 0;gap:14px}
+.tabs{gap:10px}
+.tabs button{padding:5px 14px 5px 5px;display:flex;gap:11px;align-items:center;min-width:146px;text-align:left;font-weight:620}
+.tabs button img{width:60px;height:46px;border-radius:5px;object-fit:cover}
+.tabs small{display:block;font-size:11px;margin-top:3px;color:var(--muted);font-weight:500}
+.tabs [aria-pressed=true] small{color:var(--mint)}
+.pair{border:1px solid var(--line);border-radius:9px;padding:3px;background:#0c1617;gap:2px}
+.pair button{flex:1 0 auto;white-space:nowrap;border:0;background:transparent;min-height:33px;border-radius:6px}
+.pair button:hover{background:#18292a}
+.pair button[aria-pressed=true]{background:#25413d;color:var(--mint)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(330px,29vw,425px);gap:clamp(20px,2.5vw,36px);align-items:start}
+#stage{position:relative;isolation:isolate;aspect-ratio:4/3;border-radius:13px;background:#19282a;overflow:hidden;cursor:ew-resize;touch-action:pan-y;user-select:none;--split:50%}
+.layer,.layer img,.names,#slider,.curtain{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.layer img{transform-origin:0 0;display:block}
+#left{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.names{padding:15px;align-items:start}
+.names span{font-weight:650;display:flex;align-items:center;gap:7px;border-radius:5px;background:#061011cc;font-size:13px;padding:6px 11px;color:white}
+.names span:before{content:"";border-radius:50%;width:8px;height:8px;background:var(--mint)}
+.names span+span:before{background:var(--peach)}
+.curtain{background:white;left:var(--split);width:2px;transform:translateX(-1px);box-shadow:0 0 5px #0005}
+.curtain svg{position:absolute;left:50%;top:71%;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 5px #0c15197a)}
+#slider{opacity:0;margin:0}
+#stage:focus-within{outline:2px solid var(--mint);outline-offset:4px}
+.actions{gap:10px;margin:14px 0;flex-wrap:wrap}
+.tool button{padding:7px 11px;min-height:35px}
+.hint,figcaption,footer,details{font-size:13px;line-height:1.6;color:var(--muted)}
+figcaption{max-width:70ch}
+aside{border-top:2px solid var(--mint);padding-top:15px;min-width:0}
+h1,h2{font-weight:620;line-height:1.16;letter-spacing:-.04em}
+h1{font-size:clamp(29px,2.6vw,40px);margin:7px 0}
+h2{font-size:clamp(24px,2.4vw,32px)}
+#note{color:var(--text);margin:6px 0 15px}
+#compare{width:100%;margin:9px 0 18px}
+#compare button{flex:1 1 0;padding:7px 4px}
+#compare button[aria-pressed=true]{color:var(--peach);background:#423124}
+#values{margin:11px 0 12px}
+.stat{padding:11px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr auto 1fr;gap:6px}
+.stat b{font-size:clamp(15px,1.36vw,21px);font-weight:590}
+.stat span{font-size:13px;color:var(--text);text-align:center}
+.stat b:first-child,.neo{color:var(--mint)}
+.stat b:last-child,.other{color:var(--peach);text-align:right}
+.meta{gap:8px;font-size:14px;font-weight:600}
+label{color:var(--text);font-size:13px;display:block}
+select{width:100%;margin:5px 0 10px;color:var(--white);appearance:auto}
+#takeaway{margin:12px 0 0;padding:11px 14px;background:var(--panel);border-radius:8px;color:#d6e2db;font-size:14px}
+#links{font-size:13px;margin-top:14px;gap:4px}
+#overview{position:absolute;right:13px;bottom:13px;border-radius:6px;width:clamp(90px,19%,156px);aspect-ratio:4/3;overflow:hidden;box-shadow:0 0 0 1px #ffffff8c,0 1px 14px #0004;cursor:crosshair;touch-action:none}
+#overview img{width:100%;height:100%;display:block;pointer-events:none}
+#window{position:absolute;border:2px solid white;box-shadow:0 0 0 200px #05101165;pointer-events:none}
+
+.next{margin-top:38px;padding:30px 0 25px;border-block:1px solid var(--line);display:grid;grid-template-columns:3fr 4fr;gap:5%}
+.next h2{margin:8px 0 15px}
+.next p{color:var(--text);line-height:1.6}
+pre{padding:13px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;color:#caefe5}
+.race{margin-bottom:16px}
+.race b{font-weight:600}.race{text-align:left}
+.race i{display:block;height:8px;background:#253437;border-radius:4px;margin-top:7px;overflow:hidden}
+.race i:after{content:"";display:block;width:var(--size);height:100%;background:currentColor;border-radius:4px}
+.race:nth-child(2){color:#aecac8}
+details{margin:15px 0 0}summary{cursor:pointer;color:var(--white);padding:5px 0}
+table{width:100%;border-collapse:collapse;color:var(--text);margin:8px 0}
+td,th{padding:7px 0 7px 4px;text-align:right;border-top:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+footer{display:grid;grid-template-columns:1fr 1fr;gap:20px 34px;padding-top:24px}
+footer b{color:var(--white)}
+footer a{white-space:nowrap}
+footer .buttons{grid-column:1/-1;flex-wrap:wrap;gap:5px 20px}
+@media(min-width:961px) and (max-width:1130px){.stat{padding:7px 0}aside{padding-top:10px}#compare{margin-bottom:10px}#note{font-size:14px}.tabs button{min-width:130px;padding-right:9px}}
+@media(min-width:961px) and (max-height:780px){
+  main{max-width:1168px}
+  header{padding:11px 0}
+  .bar{margin:10px 0}.tabs button img{height:40px;width:54px}
+  .grid{gap:24px}.actions{margin:8px 0}
+  .stat{padding:7px 0}aside{padding-top:10px}
+  #compare{margin-bottom:12px}#note{margin:4px 0 10px}
+  #takeaway{margin-top:4px}
+}
+@media(max-width:960px){
+main{max-width:826px}.grid,.next,footer{grid-template-columns:100%}
+.next{gap:20px;margin-top:26px}
+.grid{gap:21px}
+aside{display:grid;grid-template-columns:1fr 1fr;gap:7px 20px}
+.overviewText{grid-row:1/3}
+#links{grid-column:1/-1;margin-top:6px}
+#compare{margin-bottom:3px}
+.tabs button{min-width:124px;padding-right:10px}.tabs img{max-width:48px}
+#takeaway{margin-top:4px}
+}
+@media(max-width:760px){
+.bar{flex-wrap:wrap;gap:10px;margin:13px 0}
+.tabs,#caps{width:100%}
+.tabs button{flex:1;min-width:0}
+}
+@media(max-width:600px){
+header{padding:14px 0}
+header a,.brand small{display:none}
+.brand{font-size:19px}.brand svg{width:30px}
+body{font-size:14px}
+.tabs{gap:6px}
+.tabs button{align-items:center;gap:6px;font-size:13px;padding:5px}
+.tabs button img{width:40%;height:38px}
+.tabs small{font-size:10px}
+.names{padding:8px}
+.names span{font-size:11px;padding:4px 7px;gap:5px}
+.tool{gap:5px}.tool button{font-size:13px;padding:6px 9px}
+.actions{margin:10px 0}
+.grid{gap:16px}
+aside{display:block}
+#note{margin-bottom:10px}#compare{margin-bottom:13px}
+.stat b{font-size:18px}
+.stat{padding:8px 0}
+#links{margin-top:13px}
+.race{font-size:13px}.race span{max-width:70%}
+#stage{border-radius:10px}
+.curtain svg{width:34px;height:34px}
+}
+@media(max-width:400px){
+main{padding-inline:11px}.tool button{padding-inline:7px}.actions{gap:6px}
+.pair button{padding-inline:9px;font-size:13px}.tabs button{font-size:12px}
+.tabs button img{height:33px}.tabs button, .tabs{gap:4px}
+#scene small{white-space:nowrap}
+#links{font-size:12px}
+}
+@media(max-width:355px){.tabs button img{display:none}.tabs button{padding:7px}.stat b{font-size:16px}.actions button{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" width="34" height="34" viewBox="0 0 40 40" fill="none" stroke-width="2.2">
+      <ellipse cx="20" cy="20" rx="18" ry="8" stroke="#85e5c6" transform="rotate(-35 20 20)"/>
+      <ellipse cx="20" cy="20" rx="18" ry="8" stroke="#ffc599" transform="rotate(40 20 20)"/>
+      <path d="M16 20a4 4 0 1 1 8 0 4 4 0 0 1-8 0" fill="#eef7ed"/>
+    </svg>
+    NeoBlender <small data-en="CPU Comparison" data-zh="CPU 实测对比"></small>
+  </div>
+  <div class="buttons">
+    <a href="https://github.com/realDerekNee/neoblender" target="_blank" rel="noopener">GitHub ↗</a>
+    <button id="language">简体中文</button>
+  </div>
+</header>
+<nav class="bar">
+  <div class="tabs" id="scene">
+    <button data-key="amber"><img src="images/amber-128.png" alt=""><span>Amber<small>F20</small></span></button>
+    <button data-key="zephyr"><img src="images/zephyr-128.png" alt=""><span>Zephyr<small>F20</small></span></button>
+    <button data-key="relay"><img src="images/relay-128.png" alt=""><span>Relay<small>F30</small></span></button>
+  </div>
+  <div class="pair" id="caps">
+    <button data-key="12">12 spp</button><button data-key="128">128 spp</button>
+    <button data-key="512" data-en="512 reference" data-zh="512 参考图"></button>
+  </div>
+</nav>
+<div class="grid">
+  <figure>
+    <div id="stage">
+      <div class="layer"><img id="b" alt="" draggable="false"></div>
+      <div class="layer" id="left"><img id="a" alt="" draggable="false"></div>
+      <div class="names"><span>NeoBlender</span><span id="tagB"></span></div>
+      <div class="curtain"><svg aria-hidden="true" width="42" height="42" viewBox="0 0 42 42"><circle cx="21" cy="21" r="19" fill="#fbfff8"/><path d="M17 16l-5 5 5 5m8-10 5 5-5 5" stroke="#162322" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
+      <input type="range" min="0" max="100" value="50" id="slider">
+      <div id="overview" hidden><img alt="" draggable="false" id="mini"><div id="window"></div></div>
+    </div>
+    <div class="actions">
+      <div class="tool" id="zoom"><button data-key="1">1×</button><button data-key="3">3×</button><button data-key="6">6×</button></div>
+      <div class="tool" id="targets"><button data-key="0"></button><button data-key="1"></button></div>
+    </div>
+    <figcaption><label for="slider" id="how"></label></figcaption>
+    <p role="alert" id="status" hidden></p>
+  </figure>
+  <aside>
+    <div class="overviewText">
+      <div class="eyebrow">800 × 600 &nbsp; / &nbsp; AgX &nbsp; / &nbsp; CPU · 4T</div>
+      <h1 id="title">Amber 35</h1>
+      <p id="note"></p>
+      <div class="pair" id="compare">
+        <button data-key="cycles" data-en="vs Cycles" data-zh="对比 Cycles"></button>
+        <button data-key="old" data-en="vs Previous" data-zh="对比旧版"></button>
+      </div>
+    </div>
+    <section>
+      <div class="meta"><span class="neo">NeoBlender</span><span id="tag" class="other"></span></div>
+      <div id="values" aria-live="polite"></div>
+    </section>
+    <section>
+      <div id="refBox">
+        <label for="reference" data-en="Reference for both error metrics" data-zh="两项误差指标使用的参考图"></label>
+        <select id="reference">
+          <option value="common" data-en="Cycles · 512 for both" data-zh="共用 Cycles 512"></option>
+          <option value="fixed" data-en="Previous Neo · 512 for both" data-zh="共用旧版 Neo 512"></option>
+          <option value="own" data-en="Each version’s own 512" data-zh="各自的 512 参考图"></option>
+        </select>
+      </div>
+      <div id="takeaway" aria-live="polite"></div>
+    </section>
+    <div class="line" id="links">
+      <a id="openA" target="_blank" rel="noopener">NeoBlender PNG ↗</a>
+      <a id="openB" target="_blank" rel="noopener" class="other"></a>
+    </div>
+  </aside>
+</div>
+<section class="next">
+  <div>
+    <div class="eyebrow" data-en="Python to GLB · six scripts" data-zh="六个 Python 脚本 · 导出 GLB"></div>
+    <h2 data-en="Six exports in one command" data-zh="一条命令导出六个模型"></h2>
+    <p id="batchNote"></p>
+    <pre><code>neoblender bpy --batch models docs/benchmarks/2026-12-27/inputs/*.py --json</code></pre>
+    <p class="hint" data-en="Use trusted scripts and a new destination. The batch requires native support. This test compares elapsed time. Blender and NeoBlender can generate different mesh topology." data-zh="仅使用可信脚本，目标目录须为新目录。批量命令要求原生支持。此处比较耗时，两个引擎的网格拓扑可能不同。"></p>
+  </div>
+  <div>
+    <div id="races"></div>
+    <details>
+      <summary data-en="Time per script and startup variation" data-zh="逐项耗时和启动波动"></summary>
+      <table>
+        <thead><tr><th data-en="Script · ms" data-zh="脚本 · 毫秒"></th><th>Neo</th><th data-en="Blender fresh" data-zh="Blender 新启"></th><th data-en="Resident" data-zh="常驻"></th></tr></thead>
+        <tbody id="single"></tbody>
+      </table>
+      <p id="cold"></p>
+    </details>
+  </div>
+</section>
+<footer>
+  <div>
+    <b data-en="How we timed it" data-zh="计时方法"></b>
+    <p data-en="Mac mini M4 Pro · 64 GiB · four CPU render threads. Blender 5.3.0 opened a preconverted .blend. NeoBlender opened the .nb script. Medians include startup, rendering, PNG output and exit. Six runs per 12-sample case and three per 128. Memory is peak process RSS." data-zh="Mac mini M4 Pro，64 GiB，四个 CPU 渲染线程。Blender 5.3.0 读取预先转换的 .blend，NeoBlender 读取 .nb。取从启动、渲染、写 PNG 到退出的中位数。12 采样各跑六次，128 各跑三次。内存为进程峰值 RSS。"></p>
+    <p data-en="Both use adaptive sampling at 0.01, OIDN and zero shutter time. At 12 the engines pick their own CPU filters. At 128 both use High and Accurate. Caps do not imply equal paths or equal quality." data-zh="两边都开自适应采样，阈值 0.01，使用 OIDN，快门时长为零。12 采样用各自 CPU 默认降噪，128 采样均为 High 和 Accurate。同样上限下，实际光线数和画质仍会不同。"></p>
+  </div>
+  <div>
+    <b data-en="What the errors measure" data-zh="如何解读误差"></b>
+    <p data-en="Luma RMSE measures brightness differences across the whole display image on a 0–255 scale. Local outliers count pixels in the named detail whose high-frequency error exceeds 10. Lower is closer to the chosen reference. Panning keeps the measurement window fixed." data-zh="整图亮度均方根误差使用 0–255 灰度。局部异常率为选定细节里高频亮度误差超过 10 的像素比例。数值越小越接近所选参考图，平移不改变计量区域。"></p>
+    <p data-en="Separate references show convergence. One common reference also counts differences in shading, scene conversion and color. NeoBlender’s references use an adaptive cap of 512. Cycles used 512 fixed samples." data-zh="各自参考图反映收敛程度。共用一张参考图还会计入材质、转换和色彩差异。NeoBlender 参考图为自适应上限 512，Cycles 固定 512。"></p>
+  </div>
+  <div class="buttons">
+    <a href="metrics.csv" download data-en="Timings CSV ↓" data-zh="逐次计时 CSV ↓"></a>
+    <a href="results.json" download data-en="Results JSON ↓" data-zh="完整数据 JSON ↓"></a>
+    <a href="validation.csv" download data-en="17 more frames ↓" data-zh="另 17 张验证数据 ↓"></a>
+    <a href="memory.csv" download data-en="4K memory test ↓" data-zh="4K 内存测试 ↓"></a>
+    <a href="startup.csv" download data-en="Startup trials ↓" data-zh="启动复测 ↓"></a>
+    <a href="interpreters.csv" download data-en="Python versions ↓" data-zh="Python 版本测试 ↓"></a>
+    <a id="method" href="https://github.com/realDerekNee/neoblender/tree/main/docs/benchmarks/2026-12-28" target="_blank" rel="noopener" data-en="Reproduce ↗" data-zh="复测方法 ↗"></a>
+  </div>
+  <p>NeoBlender 75f38f83 · bpy ac1d0132 · <span data-en="Previous" data-zh="旧版"></span> a9b60493</p>
+</footer>
+<noscript>JavaScript enables the image divider. All original PNGs follow.</noscript>
+<div id="originals">
+  <a href="../2026-12-27/images/amber-neo.png">amber / old-12</a>
+  <a href="../2026-12-27/images/amber-n128.png">amber / old-128</a>
+  <a href="../2026-12-27/images/amber-nr.png">amber / old-512</a>
+  <a href="images/amber-12.png">amber / neo-12</a>
+  <a href="images/amber-128.png">amber / neo-128</a>
+  <a href="images/amber-512.png">amber / neo-512</a>
+  <a href="../2026-12-27/images/amber-cycles.png">amber / cycles-12</a>
+  <a href="../2026-12-27/images/amber-c128.png">amber / cycles-128</a>
+  <a href="../2026-12-27/images/amber-cr.png">amber / cycles-512</a>
+  <a href="../2026-12-27/images/zephyr-neo.png">zephyr / old-12</a>
+  <a href="../2026-12-27/images/zephyr-n128.png">zephyr / old-128</a>
+  <a href="../2026-12-27/images/zephyr-nr.png">zephyr / old-512</a>
+  <a href="images/zephyr-12.png">zephyr / neo-12</a>
+  <a href="images/zephyr-128.png">zephyr / neo-128</a>
+  <a href="images/zephyr-512.png">zephyr / neo-512</a>
+  <a href="../2026-12-27/images/zephyr-cycles.png">zephyr / cycles-12</a>
+  <a href="../2026-12-27/images/zephyr-c128.png">zephyr / cycles-128</a>
+  <a href="../2026-12-27/images/zephyr-cr.png">zephyr / cycles-512</a>
+  <a href="../2026-12-27/images/relay-neo.png">relay / old-12</a>
+  <a href="../2026-12-27/images/relay-n128.png">relay / old-128</a>
+  <a href="../2026-12-27/images/relay-nr.png">relay / old-512</a>
+  <a href="images/relay-12.png">relay / neo-12</a>
+  <a href="images/relay-128.png">relay / neo-128</a>
+  <a href="images/relay-512.png">relay / neo-512</a>
+  <a href="../2026-12-27/images/relay-cycles.png">relay / cycles-12</a>
+  <a href="../2026-12-27/images/relay-c128.png">relay / cycles-128</a>
+  <a href="../2026-12-27/images/relay-cr.png">relay / cycles-512</a>
+</div>
+</main>
+<script>
+"use strict";
+const report = {"frames":{"amber":{"regions":{"white":[328,287,363,314],"blue":[334,307,391,348]},"images":{"old-12":{"path":"../2026-12-27/images/amber-neo.png","own":3.371053855477203,"common":3.422108059436405,"fixed":3.371053855477203,"details":{"white":4.761904761904762,"blue":1.6688061617458279},"fixed_details":{"white":4.761904761904762,"blue":1.6688061617458279},"common_details":{"white":4.232804232804233,"blue":2.2250748823277706}},"old-128":{"path":"../2026-12-27/images/amber-n128.png","own":1.633149025467823,"common":1.873017563677284,"fixed":1.633149025467823,"details":{"white":2.328042328042328,"blue":0.5134788189987163},"fixed_details":{"white":2.328042328042328,"blue":0.5134788189987163},"common_details":{"white":3.7037037037037033,"blue":0.8130081300813009}},"old-512":{"path":"../2026-12-27/images/amber-nr.png"},"neo-12":{"path":"images/amber-12.png","own":2.6102630182064273,"common":2.756926124400522,"fixed":2.6170469917657204,"details":{"white":3.9153439153439153,"blue":0.8985879332477535},"fixed_details":{"white":3.8095238095238098,"blue":0.8557980316645273},"common_details":{"white":4.444444444444445,"blue":1.198117244330338}},"neo-128":{"path":"images/amber-128.png","own":1.4930265353270786,"common":1.7684316646179012,"fixed":1.5131772926467886,"details":{"white":2.6455026455026456,"blue":0.47068891741548996},"fixed_details":{"white":2.433862433862434,"blue":0.5134788189987163},"common_details":{"white":3.7037037037037033,"blue":0.8130081300813009}},"neo-512":{"path":"images/amber-512.png"},"cycles-12":{"path":"../2026-12-27/images/amber-cycles.png","own":2.7719188679623947,"common":2.7719188679623947,"fixed":2.956250198542629,"details":{"white":6.666666666666667,"blue":2.6957637997432604},"fixed_details":{"white":6.878306878306878,"blue":2.610183996576808},"common_details":{"white":6.666666666666667,"blue":2.6957637997432604}},"cycles-128":{"path":"../2026-12-27/images/amber-c128.png","own":1.5522510292100336,"common":1.5522510292100336,"fixed":1.8716158391857443,"details":{"white":2.9629629629629632,"blue":0.6846384253316218},"fixed_details":{"white":3.068783068783069,"blue":0.6846384253316218},"common_details":{"white":2.9629629629629632,"blue":0.6846384253316218}},"cycles-512":{"path":"../2026-12-27/images/amber-cr.png"}}},"zephyr":{"regions":{"inner":[342,103,460,116],"wires":[254,146,311,221]},"images":{"old-12":{"path":"../2026-12-27/images/zephyr-neo.png","own":3.593412516768094,"common":3.80969063684439,"fixed":3.593412516768094,"details":{"inner":17.992177314211215,"wires":10.947368421052632},"fixed_details":{"inner":17.992177314211215,"wires":10.947368421052632},"common_details":{"inner":20.14341590612777,"wires":10.47953216374269}},"old-128":{"path":"../2026-12-27/images/zephyr-n128.png","own":1.9675206515509958,"common":2.2508229639363577,"fixed":1.9675206515509958,"details":{"inner":5.084745762711865,"wires":4.748538011695906},"fixed_details":{"inner":5.084745762711865,"wires":4.748538011695906},"common_details":{"inner":5.280312907431552,"wires":4.374269005847953}},"old-512":{"path":"../2026-12-27/images/zephyr-nr.png"},"neo-12":{"path":"images/zephyr-12.png","own":2.7674656485164864,"common":3.057765559285608,"fixed":2.823877843345356,"details":{"inner":13.168187744458931,"wires":7.157894736842104},"fixed_details":{"inner":13.95045632333768,"wires":7.157894736842104},"common_details":{"inner":15.90612777053455,"wires":6.502923976608186}},"neo-128":{"path":"images/zephyr-128.png","own":1.6940918260780922,"common":2.134325053510025,"fixed":1.839559524607636,"details":{"inner":3.259452411994785,"wires":3.274853801169591},"fixed_details":{"inner":4.758800521512386,"wires":4.140350877192982},"common_details":{"inner":5.019556714471968,"wires":3.695906432748538}},"neo-512":{"path":"images/zephyr-512.png"},"cycles-12":{"path":"../2026-12-27/images/zephyr-cycles.png","own":2.918200458239389,"common":2.918200458239389,"fixed":3.1426022159173166,"details":{"inner":12.58148631029987,"wires":7.7894736842105265},"fixed_details":{"inner":10.75619295958279,"wires":7.157894736842104},"common_details":{"inner":12.58148631029987,"wires":7.7894736842105265}},"cycles-128":{"path":"../2026-12-27/images/zephyr-c128.png","own":1.8721240915701967,"common":1.8721240915701967,"fixed":2.2742759947336646,"details":{"inner":7.170795306388526,"wires":4.584795321637427},"fixed_details":{"inner":5.345501955671447,"wires":4.444444444444445},"common_details":{"inner":7.170795306388526,"wires":4.584795321637427}},"cycles-512":{"path":"../2026-12-27/images/zephyr-cr.png"}}},"relay":{"regions":{"crest":[346,225,455,242],"flutes":[535,213,604,241]},"images":{"old-12":{"path":"../2026-12-27/images/relay-neo.png","own":2.5099341171184895,"common":2.5666334682531287,"fixed":2.5099341171184895,"details":{"crest":0.9713977334052887,"flutes":0},"fixed_details":{"crest":0.9713977334052887,"flutes":0},"common_details":{"crest":1.0793308148947653,"flutes":0}},"old-128":{"path":"../2026-12-27/images/relay-n128.png","own":1.0738757477279701,"common":1.157208425722564,"fixed":1.0738757477279701,"details":{"crest":0.16189962223421478,"flutes":0},"fixed_details":{"crest":0.16189962223421478,"flutes":0},"common_details":{"crest":0.21586616297895306,"flutes":0}},"old-512":{"path":"../2026-12-27/images/relay-nr.png"},"neo-12":{"path":"images/relay-12.png","own":1.9209759266086988,"common":2.016593709658996,"fixed":1.9493296865282528,"details":{"crest":0.16189962223421478,"flutes":0},"fixed_details":{"crest":0.26983270372369134,"flutes":0},"common_details":{"crest":0.26983270372369134,"flutes":0}},"neo-128":{"path":"images/relay-128.png","own":0.8891976737196969,"common":1.0872525941583235,"fixed":0.9981924145565173,"details":{"crest":0.053966540744738264,"flutes":0},"fixed_details":{"crest":0,"flutes":0},"common_details":{"crest":0.16189962223421478,"flutes":0}},"neo-512":{"path":"images/relay-512.png"},"cycles-12":{"path":"../2026-12-27/images/relay-cycles.png","own":2.090095557589713,"common":2.090095557589713,"fixed":2.128433411601873,"details":{"crest":0.32379924446842956,"flutes":0},"fixed_details":{"crest":0.32379924446842956,"flutes":0},"common_details":{"crest":0.32379924446842956,"flutes":0}},"cycles-128":{"path":"../2026-12-27/images/relay-c128.png","own":1.0510162179170262,"common":1.0510162179170262,"fixed":1.2121116786999147,"details":{"crest":0.053966540744738264,"flutes":0},"fixed_details":{"crest":0.053966540744738264,"flutes":0},"common_details":{"crest":0.053966540744738264,"flutes":0}},"cycles-512":{"path":"../2026-12-27/images/relay-cr.png"}}}},"timings":{"stills":{"amber":{"12":{"old":{"n":6,"ms":1935.541937,"mib":225.65625,"range_ms":[1926.981541,2210.76],"profile":"oidn","trace_ms":1868.141395,"denoise_ms":41.633812},"neo":{"n":6,"ms":2170.198917,"mib":460.015625,"range_ms":[2154.891209,2359.596],"profile":"oidn-still","trace_ms":1896.411437,"denoise_ms":245.225458},"cycles":{"n":6,"ms":3731.285896,"mib":1082.554688,"range_ms":[3719.461917,4010.289292],"profile":"OIDN High + Accurate"}},"128":{"old":{"n":3,"ms":18527.129375,"mib":528.15625,"range_ms":[18188.944792,20208.017083],"profile":"oidn-quality","trace_ms":18090.262333,"denoise_ms":391.434584},"neo":{"n":3,"ms":18249.159875,"mib":526.46875,"range_ms":[18022.547208,19013.167625],"profile":"oidn-quality","trace_ms":17854.468833,"denoise_ms":369.210875},"cycles":{"n":3,"ms":28881.031,"mib":1082.359375,"range_ms":[27866.335958,33219.998583],"profile":"OIDN High + Accurate"}}},"zephyr":{"12":{"old":{"n":6,"ms":1642.815772,"mib":227.34375,"range_ms":[1639.616125,1967.056708],"profile":"oidn","trace_ms":1576.844396,"denoise_ms":41.790937},"neo":{"n":6,"ms":1856.52323,"mib":457.851562,"range_ms":[1850.125792,1965.601792],"profile":"oidn-still","trace_ms":1588.02975,"denoise_ms":240.425938},"cycles":{"n":6,"ms":3310.813145,"mib":1073.710938,"range_ms":[3290.605042,4101.677292],"profile":"OIDN High + Accurate"}},"128":{"old":{"n":3,"ms":13321.292125,"mib":526.5625,"range_ms":[13267.450584,13384.12375],"profile":"oidn-quality","trace_ms":12928.555708,"denoise_ms":369.361},"neo":{"n":3,"ms":13105.605083,"mib":525.03125,"range_ms":[13101.155833,13576.621875],"profile":"oidn-quality","trace_ms":12713.520042,"denoise_ms":368.500541},"cycles":{"n":3,"ms":21811.554,"mib":1073.21875,"range_ms":[21287.454333,22181.457709],"profile":"OIDN High + Accurate"}}},"relay":{"12":{"old":{"n":6,"ms":1371.583938,"mib":230.398438,"range_ms":[1367.664666,2746.860458],"profile":"oidn","trace_ms":1302.717417,"denoise_ms":41.212396},"neo":{"n":6,"ms":1543.991021,"mib":464.429688,"range_ms":[1537.8405,1737.728917],"profile":"oidn-still","trace_ms":1274.538187,"denoise_ms":242.871334},"cycles":{"n":6,"ms":3296.702979,"mib":1080.289062,"range_ms":[3285.662625,3629.383333],"profile":"OIDN High + Accurate"}},"128":{"old":{"n":3,"ms":13252.490792,"mib":536.96875,"range_ms":[13244.998084,13394.637625],"profile":"oidn-quality","trace_ms":12850.949542,"denoise_ms":374.436125},"neo":{"n":3,"ms":13366.239125,"mib":533.015625,"range_ms":[12478.992708,16638.156834],"profile":"oidn-quality","trace_ms":12967.301084,"denoise_ms":374.177333},"cycles":{"n":3,"ms":24188.529666,"mib":1079.828125,"range_ms":[23204.32375,27274.829458],"profile":"OIDN High + Accurate"}}}},"scripts":{"cube":{"old":{"n":4,"ms":50.669083,"mib":33.992188,"range_ms":[50.149041,51.256458]},"neo":{"n":4,"ms":30.670708,"mib":15.984375,"range_ms":[28.505375,32.27675]},"blender":{"n":4,"ms":672.800437,"mib":246.351562,"range_ms":[669.384333,674.9705]},"warm_ms":22.126812},"hs01_plate_holes":{"old":{"n":4,"ms":51.456063,"mib":34.171875,"range_ms":[50.91625,51.663833]},"neo":{"n":4,"ms":32.595604,"mib":16.203125,"range_ms":[32.010875,33.390834]},"blender":{"n":4,"ms":870.459751,"mib":250.890625,"range_ms":[868.532875,874.209334]},"warm_ms":221.668999},"hs02_rounded_block":{"old":{"n":4,"ms":52.055,"mib":34.085938,"range_ms":[50.722541,54.539291]},"neo":{"n":4,"ms":29.140459,"mib":16.101562,"range_ms":[28.503417,29.830666]},"blender":{"n":4,"ms":674.279042,"mib":246.226562,"range_ms":[667.796167,683.202125]},"warm_ms":23.817125},"ml01_product_shot":{"old":{"n":4,"ms":51.001187,"mib":34.0625,"range_ms":[49.946583,51.948709]},"neo":{"n":4,"ms":31.321125,"mib":16.28125,"range_ms":[30.603459,34.583542]},"blender":{"n":4,"ms":678.325605,"mib":248.421875,"range_ms":[676.055667,719.679041]},"warm_ms":34.694917},"sc02_shelf_align":{"old":{"n":4,"ms":54.56075,"mib":34.1875,"range_ms":[54.104833,55.902458]},"neo":{"n":4,"ms":30.72125,"mib":16.203125,"range_ms":[30.119417,34.0625]},"blender":{"n":4,"ms":676.798104,"mib":247.210938,"range_ms":[665.079875,696.274625]},"warm_ms":26.810687},"sc05_snowman":{"old":{"n":4,"ms":54.028167,"mib":33.90625,"range_ms":[51.6295,55.131042]},"neo":{"n":4,"ms":32.532,"mib":16.140625,"range_ms":[31.554833,33.260875]},"blender":{"n":4,"ms":710.394437,"mib":248.882812,"range_ms":[700.5915,742.323417]},"warm_ms":54.889438}},"batch":{"n":12,"ms":58.303166,"mib":16.007812,"range_ms":[53.011792,3245.739584],"separate_ms":196.54602,"resident_ms":384.514583},"fhd":{"old":{"n":3,"ms":7400.688083,"mib":829.984375,"range_ms":[7361.165,7668.201333]},"neo":{"n":3,"ms":8212.190083,"mib":1050.671875,"range_ms":[8202.003583,8228.349541]}}}};
+const $ = id => document.getElementById(id);
+$("originals").hidden = true;
+const copy = {
+  amber: ["Amber 35", "Watch the white and blue highlights at the inner edge of the lens.", "看镜片内圈白色和蓝色的两道反光。", ["White glint","白色反光"],["Blue glint","蓝色反光"]],
+  zephyr: ["Zephyr", "Inspect the thin gold rim and the wires in front of the blades.", "看金圈内侧的亮点和叶片前方的网罩。", ["Gold rim","金圈"],["Grille","网罩"]],
+  relay: ["Relay", "Follow the silver crest and the fine grooves on the teal dial.", "看银色旋钮的上沿，以及青色旋钮上的细槽。", ["Crest","银边"],["Grooves","细槽"]]
+};
+const scripts = {
+  cube:["Cube","立方体"],hs01_plate_holes:["Five-hole plate","五孔板"],hs02_rounded_block:["Beveled block","倒角块"],
+  ml01_product_shot:["Product setup","产品布景"],sc02_shelf_align:["Shelves","置物架"],sc05_snowman:["Snowman","雪人"]
+};
+const hash = location.hash.slice(1).split("/");
+let lang = ["en","zh"].includes(hash[0]) ? hash[0] : navigator.language.startsWith("zh") ? "zh" : "en";
+let scene = Object.hasOwn(copy,hash[1]) ? hash[1] : "amber";
+let cap = ["12","128","512"].includes(hash[2]) ? hash[2] : "12";
+let other = hash[3] === "old" ? "old" : "cycles";
+let zoom = [1,3,6].includes(+hash[4]) ? +hash[4] : 1;
+let spot = hash[5] === "1" ? 1 : 0;
+let center;
+const t = (en, zh) => lang === "zh" ? zh : en;
+const ref = $("reference"), stage = $("stage");
+ref.value = other === "cycles" ? "common" : "fixed";
+const group = id => [...$(id).querySelectorAll("button")];
+const localName = () => t(...copy[scene][3+spot]);
+const windowOfInterest = () => Object.values(report.frames[scene].regions)[spot];
+function focusTarget() {
+  const [x,y,r,b] = windowOfInterest();
+  center = [(x+r)/1600, (y+b)/1200];
+}
+function place() {
+  const origin = c => Math.max(0, Math.min(1-1/zoom, c-0.5/zoom));
+  const [x, y] = center.map(origin);
+  for (const id of ["a","b"]) {
+    $(id).style.transform = "translate("+(-x*zoom*100)+"%,"+(-y*zoom*100)+"%) scale("+zoom+")";
+  }
+  $("overview").hidden = zoom === 1;
+  Object.assign($("window").style, {left:x*100+"%", top:y*100+"%", width:100/zoom+"%", height:100/zoom+"%"});
+}
+function split(value) {
+  $("slider").value = Math.max(0,Math.min(100,value));
+  stage.style.setProperty("--split",$("slider").value+"%");
+}
+function tracking(el,action) {
+  const position = e => {
+    const rect = el.getBoundingClientRect();
+    action((e.clientX-rect.left)/rect.width, (e.clientY-rect.top)/rect.height);
+  };
+  el.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    e.stopPropagation();
+    el.setPointerCapture(e.pointerId);
+    position(e);
+  });
+  el.addEventListener("pointermove", e => {
+    if (el.hasPointerCapture(e.pointerId)) position(e);
+  });
+}
+tracking(stage, x => split(x * 100));
+tracking($("overview"),(x,y) => { center = [x,y]; place(); });
+$("slider").oninput = e => split(e.target.value);
+function link() {
+  const next = "#"+[lang,scene,cap,other,zoom,spot].join("/");
+  try {history.replaceState(null,"",next);} catch (_) {}
+}
+function describe() {
+  const source = report.frames[scene], values = $("values");
+  const row = (a,label,b) => {
+    const line = document.createElement("div");
+    line.className = "stat";
+    [a,label,b].forEach((item,i)=>{
+      const el=document.createElement(i===1?"span":"b");
+      el.textContent=item;
+      line.append(el);
+    });
+    values.append(line);
+  };
+  const percent = n => n.toFixed(2)+"%";
+  values.replaceChildren();
+  $("refBox").hidden = cap === "512";
+  if (cap === "512") {
+    row(t("Adaptive","自适应"),t("Samples","采样"),other==="old"?t("Adaptive","自适应"):t("Fixed","固定"));
+    row("51043", t("Reference seed","参考种子"),"51043");
+    $("takeaway").textContent=t("These are the original reference images. The scorecards at 12 and 128 use these files.",
+      "这里是计算 12 和 128 采样误差所用的高采样原图。");
+    return;
+  }
+  const series = report.timings.stills[scene][cap];
+  const left = series.neo, right = series[other];
+  const imgs=[source.images["neo-"+cap],source.images[other+"-"+cap]];
+  const field = ref.value;
+  const [a,b] = imgs.map(i=>i[field]);
+  const details = field==="own"?"details":field+"_details";
+  const roi = Object.keys(source.regions)[spot];
+  const [l,r] = imgs.map(i=>i[details][roi]);
+  row((left.ms/1000).toFixed(2)+" s", t("Elapsed","用时"),(right.ms/1000).toFixed(2)+" s");
+  row(Math.round(left.mib)+" MiB",t("Peak RSS","内存峰值"),Math.round(right.mib)+" MiB");
+  row(a.toFixed(3),t("Luma RMSE","亮度误差"),b.toFixed(3));
+  row(percent(l),localName()+t(" outliers","异常率"),percent(r));
+  const gap=Math.abs(100*(a/b-1)).toFixed(1)+"%";
+  const speed=(right.ms/left.ms).toFixed(2)+"×";
+  const secs=(Math.abs(left.ms-right.ms)/1000).toFixed(2);
+  const delta=100*(left.mib/right.mib-1);
+  const mem=Math.abs(delta).toFixed(0)+"%";
+  const target=other==="old"?t("the previous build","旧版"):"Cycles";
+  const first=other==="cycles"&&right.ms>left.ms
+    ? t("NeoBlender ran "+speed+" as fast as Cycles and used "+mem+(delta<0?" less":" more")+" memory.",
+        "NeoBlender 的速度是 Cycles 的 "+speed+"，峰值内存"+(delta<0?"低":"高")+" "+mem+"。")
+    : t("NeoBlender took "+secs+" s "+(left.ms>right.ms?"longer than ":"less than ")+target+".",
+        "NeoBlender 比"+target+(left.ms>right.ms?"多用":"少用")+" "+secs+" 秒。");
+  const last=t(" Luma error was "+gap+(a>b?" higher.":" lower."),"当前参考下，整图误差"+(a>b?"高":"低")+" "+gap+"。");
+  $("takeaway").textContent=first+last;
+}
+function render() {
+  const source = report.frames[scene];
+  const otherName = other === "cycles" ? "Cycles" : t("Previous Neo","旧版 Neo");
+  $("title").textContent=copy[scene][0];
+  $("note").textContent=t(copy[scene][1],copy[scene][2]);
+  $("tagB").textContent=otherName;
+  $("tag").textContent=other==="cycles"?"Cycles 5.3":t("Neo · previous","Neo · 旧版");
+  $("how").textContent=zoom===1?t("Drag the line or use the arrow keys. Pick a detail to zoom in.",
+    "拖动分隔线或使用方向键。点选细节可放大。"):t("Drag the line to compare. Drag across the inset to explore the frame.",
+    "拖动分隔线查看差异，在右下角小图上拖动可移动放大区。");
+  const labels={scene,caps:cap,zoom,targets:zoom===1?-1:spot,compare:other};
+  for (const [id,key] of Object.entries(labels)){
+    for(const btn of group(id)) {
+      btn.setAttribute("aria-pressed",String(btn.dataset.key===String(key)));
+      if(id==="targets")btn.textContent=t(...copy[scene][3+Number(btn.dataset.key)]);
+    }
+  }
+  $("status").hidden=true;
+  for (const [id,tag,title] of [["a","neo","NeoBlender"],["b",other,otherName]]) {
+    const img=$(id), href=source.images[tag+"-"+cap].path;
+    img.alt=title+" · "+copy[scene][0]+" · "+cap+" spp";
+    img.onerror=()=>{
+      $("status").textContent=t("Could not load ","无法读取 ")+href;
+      $("status").hidden=false;
+    };
+    if (img.getAttribute("src")!==href)img.src=href;
+    const a=$("open"+id.toUpperCase());
+    a.href=href;
+    a.textContent=title+" PNG ↗";
+  }
+  if($("mini").getAttribute("src")!==$("a").getAttribute("src"))$("mini").src=$("a").src;
+  place();describe();link();
+}
+function exportsPanel() {
+  const b=report.timings.batch;
+  const factor=(b.separate_ms/b.ms).toFixed(2)+"×";
+  $("batchNote").textContent=t(
+    "The new batch command ran "+factor+" as fast as six separate exports. Each script ran in its own child process. All six GLBs matched individual native exports byte for byte.",
+    "新版批量命令的速度是分别启动六次的 "+factor+"。每个脚本在独立子进程执行，六份 GLB 与单独导出的文件逐字节一致。");
+  $("races").replaceChildren();
+  for(const [name,x,cls] of [
+    [t("NeoBlender · one batch","NeoBlender · 一次批量"),b.ms,"neo"],
+    [t("NeoBlender · six launches","NeoBlender · 分别启动"),b.separate_ms,""],
+    [t("Blender · already running","Blender · 已经启动"),b.resident_ms,"other"]]) {
+    const item=document.createElement("div");
+    item.className="race "+cls;
+    item.style.setProperty("--size",(x/b.resident_ms*100).toFixed(3)+"%");
+    const row=document.createElement("div");
+    row.className="line";
+    const label=document.createElement("span");
+    label.textContent=name;
+    const number=document.createElement("b");
+    number.textContent=x.toFixed(1)+" ms";
+    row.append(label,number);
+    item.append(row,document.createElement("i"));
+    $("races").append(item);
+  }
+  $("single").replaceChildren();
+  for(const [key,r] of Object.entries(report.timings.scripts)){
+    const row=$("single").insertRow();
+    for (const cell of [t(...scripts[key]),r.neo.ms.toFixed(1),r.blender.ms.toFixed(1),r.warm_ms.toFixed(1)])row.insertCell().textContent=cell;
+  }
+  $("cold").textContent=t(
+    "The chart uses 12 runs of each NeoBlender workflow and 8 warm Blender rounds. The first batch took 3.25 s including launch. The next 11 took 53–71 ms. Across six new executable copies, median first and second launches took 171 and 57 ms. The individual table uses four launches per program and eight in-process timings per Blender script.",
+    "图中两种 NeoBlender 流程各跑 12 次，常驻 Blender 跑 8 轮。第一批连启动用时 3.25 秒，后 11 次为 53–71 毫秒。另测六份新复制的程序，首次和第二次中位数为 171 和 57 毫秒。表中单脚本每个程序新启四次，Blender 另测八次进程内耗时。");
+}
+function language(){
+  document.documentElement.lang=lang==="zh"?"zh-CN":"en";
+  document.title=t("NeoBlender / Blender Cycles · CPU comparison","NeoBlender 与 Blender Cycles · CPU 实测对比");
+  $("language").textContent=t("简体中文","English");
+  $("method").href="https://github.com/realDerekNee/neoblender/blob/main/docs/benchmarks/2026-12-28/README"+t("",".zh-CN")+".md";
+  for (const e of document.querySelectorAll("[data-en]")) e.textContent=e.dataset[lang];
+  exportsPanel();render();
+}
+$("language").onclick=()=>{lang=lang==="en"?"zh":"en";language();};
+for (const id of ["scene","caps","zoom","targets","compare"]) {
+  for(const btn of group(id))btn.onclick=()=>{
+    const key=btn.dataset.key;
+    if(id==="scene"){scene=key;spot=0;focusTarget();}
+    if(id==="caps")cap=key;
+    if(id==="zoom")zoom=+key;
+    if(id==="targets"){spot=+key;zoom=Math.max(3,zoom);focusTarget();}
+    if(id==="compare"){
+      other=key;
+      ref.value=other==="cycles"?"common":"fixed";
+    }
+    render();
+  };
+}
+ref.onchange=describe;
+focusTarget();language();
+</script>
+</body>
+</html>

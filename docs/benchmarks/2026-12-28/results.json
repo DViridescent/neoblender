@@ -1,0 +1,943 @@
+{
+ "day_utc": "2026-12-28",
+ "old": "a9b60493e397225aa682b0b86246660373831f54",
+ "neo": "75f38f83d8a037f7345d0d5b2fa4acdd7f698d93",
+ "batch": "ac1d0132c0c857592231acd3921adb87376baa73",
+ "cpu": "Mac mini M4 Pro, 64 GiB, macOS 27.0.1",
+ "blender": "Blender 5.3.0 02f0899d78e3",
+ "threads": 4,
+ "binary_sha256": {
+  "old": "3d55e17f7a94e4908bf6ae6140351f7b133a3d7ea69f4f608a221d72f9fd4f36",
+  "neo": "a20d653c924b7a9a4aed7c15c3564a4644300f06e986c3d7cb5e0fe7fe39dbdc",
+  "batch": "ed758b34df055b1c9ff64aefcac124d0a44b4905dd997bb11d7ad2b992bdc888",
+  "blender": "53c8e8266f4e3f619a7c3e87c3a8d34a846339d50f55ebe193cf9ad3528153da",
+  "memory": "d4f1deb240223bde67a410e4a127c96be7740da4626a29df4e4de4dc3ac0ab77"
+ },
+ "python": "CPython 3.12.11",
+ "frames": {
+  "amber": {
+   "frame": 20,
+   "regions": {
+    "white": [
+     328,
+     287,
+     363,
+     314
+    ],
+    "blue": [
+     334,
+     307,
+     391,
+     348
+    ]
+   },
+   "images": {
+    "old-12": {
+     "path": "../2026-12-27/images/amber-neo.png",
+     "sha256": "363ba8e2e30056ecc56b69ccf9bfe3876b856cda476ead0cd50fbc81a0a6b234",
+     "rgb_sha256": "4f3ba68dfd5fa5ec5415f8b550088ad8d82890af38ec4bb0c011e2355bff10ae",
+     "own": 3.371053855477203,
+     "common": 3.422108059436405,
+     "fixed": 3.371053855477203,
+     "details": {
+      "white": 4.761904761904762,
+      "blue": 1.6688061617458279
+     },
+     "fixed_details": {
+      "white": 4.761904761904762,
+      "blue": 1.6688061617458279
+     },
+     "common_details": {
+      "white": 4.232804232804233,
+      "blue": 2.2250748823277706
+     }
+    },
+    "old-128": {
+     "path": "../2026-12-27/images/amber-n128.png",
+     "sha256": "0c2ed83720190a456c5f8597ec741c9e554f2ea0474ae7f8d001df41eb27be27",
+     "rgb_sha256": "6ab783f99fc744d2f1fdd28c34b904ecfd3a4749e7e92fbe315e5a625226deaa",
+     "own": 1.633149025467823,
+     "common": 1.873017563677284,
+     "fixed": 1.633149025467823,
+     "details": {
+      "white": 2.328042328042328,
+      "blue": 0.5134788189987163
+     },
+     "fixed_details": {
+      "white": 2.328042328042328,
+      "blue": 0.5134788189987163
+     },
+     "common_details": {
+      "white": 3.7037037037037033,
+      "blue": 0.8130081300813009
+     }
+    },
+    "old-512": {
+     "path": "../2026-12-27/images/amber-nr.png",
+     "sha256": "250b180a2f6908e473a60d114411ef397ff0d2beb012d4521cacf65c5ae02a58",
+     "rgb_sha256": "1cc8f18ce6442d7f2f22505277591fbb86ead6a67bfb58bdd64ec6f1c22345f5"
+    },
+    "neo-12": {
+     "path": "images/amber-12.png",
+     "sha256": "33afd76c96efb50e1bbd22bfd22ca5fdfdc9ba1f1d58a7f9987f5be80fb40d94",
+     "rgb_sha256": "28fc796423c2236fe17e5e5da0ef2759b00fab0e22e36788263e63212b2a0d76",
+     "own": 2.6102630182064273,
+     "common": 2.756926124400522,
+     "fixed": 2.6170469917657204,
+     "details": {
+      "white": 3.9153439153439153,
+      "blue": 0.8985879332477535
+     },
+     "fixed_details": {
+      "white": 3.8095238095238098,
+      "blue": 0.8557980316645273
+     },
+     "common_details": {
+      "white": 4.444444444444445,
+      "blue": 1.198117244330338
+     }
+    },
+    "neo-128": {
+     "path": "images/amber-128.png",
+     "sha256": "3a03885c299c87462a90485287d715cc37c9e85056b8310e787ccb85b40c64f4",
+     "rgb_sha256": "30f5dc156eccf8b1ba061002b2404457ec68e7757afcbc9ee0a05df9b14a5576",
+     "own": 1.4930265353270786,
+     "common": 1.7684316646179012,
+     "fixed": 1.5131772926467886,
+     "details": {
+      "white": 2.6455026455026456,
+      "blue": 0.47068891741548996
+     },
+     "fixed_details": {
+      "white": 2.433862433862434,
+      "blue": 0.5134788189987163
+     },
+     "common_details": {
+      "white": 3.7037037037037033,
+      "blue": 0.8130081300813009
+     }
+    },
+    "neo-512": {
+     "path": "images/amber-512.png",
+     "sha256": "4002698284d7b61c0cf90dd7aca4502b1280c2fd92ebc52cbc3cf578ed3c4302",
+     "rgb_sha256": "86fb8c262660407fccc581a6ebdfb5bca02992c4014c35395efa83032a9fb409"
+    },
+    "cycles-12": {
+     "path": "../2026-12-27/images/amber-cycles.png",
+     "sha256": "ac2a9c0553f136768964c70faaa8a5fe3d82a2b5d554b2de21ef6d2ea8e6c493",
+     "rgb_sha256": "0bdab259aa66051b1b7cc986254ae952975854958670f0be45112e5fe5e3f506",
+     "own": 2.7719188679623947,
+     "common": 2.7719188679623947,
+     "fixed": 2.956250198542629,
+     "details": {
+      "white": 6.666666666666667,
+      "blue": 2.6957637997432604
+     },
+     "fixed_details": {
+      "white": 6.878306878306878,
+      "blue": 2.610183996576808
+     },
+     "common_details": {
+      "white": 6.666666666666667,
+      "blue": 2.6957637997432604
+     }
+    },
+    "cycles-128": {
+     "path": "../2026-12-27/images/amber-c128.png",
+     "sha256": "c394ac33b41bb1249a612db1a576668a5a3675b846efa0162b37984746dd3e12",
+     "rgb_sha256": "b6a3b01ddaa9a34c22ad27b29868a9f519c663d3f463ea8c6dfb10c08a74a6bd",
+     "own": 1.5522510292100336,
+     "common": 1.5522510292100336,
+     "fixed": 1.8716158391857443,
+     "details": {
+      "white": 2.9629629629629632,
+      "blue": 0.6846384253316218
+     },
+     "fixed_details": {
+      "white": 3.068783068783069,
+      "blue": 0.6846384253316218
+     },
+     "common_details": {
+      "white": 2.9629629629629632,
+      "blue": 0.6846384253316218
+     }
+    },
+    "cycles-512": {
+     "path": "../2026-12-27/images/amber-cr.png",
+     "sha256": "e02206b9c125b0948a4dc27c616cad97669a1f47428daa04743b7f1a3441a801",
+     "rgb_sha256": "52db6d0852d4f4f71e2e571fe9317b71aed68e615e49ccb00de3c39ab20c6c80"
+    }
+   }
+  },
+  "zephyr": {
+   "frame": 20,
+   "regions": {
+    "inner": [
+     342,
+     103,
+     460,
+     116
+    ],
+    "wires": [
+     254,
+     146,
+     311,
+     221
+    ]
+   },
+   "images": {
+    "old-12": {
+     "path": "../2026-12-27/images/zephyr-neo.png",
+     "sha256": "7a3bd5d3f5c5c8e8e8827033fb35f0ec12e4399f07252c440a7d58039a6a52a0",
+     "rgb_sha256": "342b25b3b16d6b88977d32d197d9120fdf124d742e3982b44e85fd8d8ed6be5d",
+     "own": 3.593412516768094,
+     "common": 3.80969063684439,
+     "fixed": 3.593412516768094,
+     "details": {
+      "inner": 17.992177314211215,
+      "wires": 10.947368421052632
+     },
+     "fixed_details": {
+      "inner": 17.992177314211215,
+      "wires": 10.947368421052632
+     },
+     "common_details": {
+      "inner": 20.14341590612777,
+      "wires": 10.47953216374269
+     }
+    },
+    "old-128": {
+     "path": "../2026-12-27/images/zephyr-n128.png",
+     "sha256": "b927fd67f7f1bbe727c65e62d24787428cd15dc6395f9c1b710189744322c691",
+     "rgb_sha256": "a64cfe7ad6495d3d8375905b9318d7793504603e3721bbd51cffb82172c49699",
+     "own": 1.9675206515509958,
+     "common": 2.2508229639363577,
+     "fixed": 1.9675206515509958,
+     "details": {
+      "inner": 5.084745762711865,
+      "wires": 4.748538011695906
+     },
+     "fixed_details": {
+      "inner": 5.084745762711865,
+      "wires": 4.748538011695906
+     },
+     "common_details": {
+      "inner": 5.280312907431552,
+      "wires": 4.374269005847953
+     }
+    },
+    "old-512": {
+     "path": "../2026-12-27/images/zephyr-nr.png",
+     "sha256": "ecf405fc8ae705a8ebcf60f68ef864b680f8aadd88bbc3a5606910e88ae5eed1",
+     "rgb_sha256": "d6f0ea01fd0645a84c8ffd89bd9d33bde37ffa005119061dae327643ce3e1646"
+    },
+    "neo-12": {
+     "path": "images/zephyr-12.png",
+     "sha256": "3a909b394facb74a64f3985ae73e3325c212cb47197c0167546598692e34933e",
+     "rgb_sha256": "88711e642deb7c4d6efea625ee6843177d47da63ba7df9af9adceb5d569d9cc9",
+     "own": 2.7674656485164864,
+     "common": 3.057765559285608,
+     "fixed": 2.823877843345356,
+     "details": {
+      "inner": 13.168187744458931,
+      "wires": 7.157894736842104
+     },
+     "fixed_details": {
+      "inner": 13.95045632333768,
+      "wires": 7.157894736842104
+     },
+     "common_details": {
+      "inner": 15.90612777053455,
+      "wires": 6.502923976608186
+     }
+    },
+    "neo-128": {
+     "path": "images/zephyr-128.png",
+     "sha256": "15c350c88f23d2f6efae4ff495d722f4bc45759e9a46f68809b22397cf68c83f",
+     "rgb_sha256": "6943c0864880bda2a6e31f1e5608e7709bcfdfccc209b2a9a68b30003ecdc2c2",
+     "own": 1.6940918260780922,
+     "common": 2.134325053510025,
+     "fixed": 1.839559524607636,
+     "details": {
+      "inner": 3.259452411994785,
+      "wires": 3.274853801169591
+     },
+     "fixed_details": {
+      "inner": 4.758800521512386,
+      "wires": 4.140350877192982
+     },
+     "common_details": {
+      "inner": 5.019556714471968,
+      "wires": 3.695906432748538
+     }
+    },
+    "neo-512": {
+     "path": "images/zephyr-512.png",
+     "sha256": "ed6794dcfaeb4264e53b8fdfc833d1ec759c2a81755c15c7485db9dcea39901d",
+     "rgb_sha256": "abcafe4d76078670c07217e60f5ff21beed609c38758d0522e7de9e742001b70"
+    },
+    "cycles-12": {
+     "path": "../2026-12-27/images/zephyr-cycles.png",
+     "sha256": "6c188b5a6696f185e3960be4a5c5737f8754045274ad1c3caf57fafdd7747082",
+     "rgb_sha256": "698d9548780e3c5f99cb11348e8e8ddf56ac09f4395794de98c2a5ad2a17098d",
+     "own": 2.918200458239389,
+     "common": 2.918200458239389,
+     "fixed": 3.1426022159173166,
+     "details": {
+      "inner": 12.58148631029987,
+      "wires": 7.7894736842105265
+     },
+     "fixed_details": {
+      "inner": 10.75619295958279,
+      "wires": 7.157894736842104
+     },
+     "common_details": {
+      "inner": 12.58148631029987,
+      "wires": 7.7894736842105265
+     }
+    },
+    "cycles-128": {
+     "path": "../2026-12-27/images/zephyr-c128.png",
+     "sha256": "3c89a037c7ccb754a6d452e244a09bb6b574ba2d9f05314a2b61ed718d987b03",
+     "rgb_sha256": "48637ee18704059c1d3dca619a2dc0c189ba834d2b043c96827c23a90f7b1919",
+     "own": 1.8721240915701967,
+     "common": 1.8721240915701967,
+     "fixed": 2.2742759947336646,
+     "details": {
+      "inner": 7.170795306388526,
+      "wires": 4.584795321637427
+     },
+     "fixed_details": {
+      "inner": 5.345501955671447,
+      "wires": 4.444444444444445
+     },
+     "common_details": {
+      "inner": 7.170795306388526,
+      "wires": 4.584795321637427
+     }
+    },
+    "cycles-512": {
+     "path": "../2026-12-27/images/zephyr-cr.png",
+     "sha256": "ec486d6005f9ffa24aea03074fa7f7c4347b0011a311563a424d81665106218b",
+     "rgb_sha256": "e858dbb749c310a3d3089a498566fa3ab99b8f9130661cfbfa003820cfdac3ce"
+    }
+   }
+  },
+  "relay": {
+   "frame": 30,
+   "regions": {
+    "crest": [
+     346,
+     225,
+     455,
+     242
+    ],
+    "flutes": [
+     535,
+     213,
+     604,
+     241
+    ]
+   },
+   "images": {
+    "old-12": {
+     "path": "../2026-12-27/images/relay-neo.png",
+     "sha256": "2e77a47b39b1627a60f853145c80237a073d2674f54492216c5bafda507d3126",
+     "rgb_sha256": "e8ca46739bdf3f429379916dac09e44500d263dbcb1eecb267f410ddb8353575",
+     "own": 2.5099341171184895,
+     "common": 2.5666334682531287,
+     "fixed": 2.5099341171184895,
+     "details": {
+      "crest": 0.9713977334052887,
+      "flutes": 0
+     },
+     "fixed_details": {
+      "crest": 0.9713977334052887,
+      "flutes": 0
+     },
+     "common_details": {
+      "crest": 1.0793308148947653,
+      "flutes": 0
+     }
+    },
+    "old-128": {
+     "path": "../2026-12-27/images/relay-n128.png",
+     "sha256": "8fe38d7a68c914d06e435b67c386e402aae12babf35ecaa675b04c925625b9a0",
+     "rgb_sha256": "6fba5f1ab645ac8365c3ac60c10069909f48d20c48a424cee1edcc50619d6058",
+     "own": 1.0738757477279701,
+     "common": 1.157208425722564,
+     "fixed": 1.0738757477279701,
+     "details": {
+      "crest": 0.16189962223421478,
+      "flutes": 0
+     },
+     "fixed_details": {
+      "crest": 0.16189962223421478,
+      "flutes": 0
+     },
+     "common_details": {
+      "crest": 0.21586616297895306,
+      "flutes": 0
+     }
+    },
+    "old-512": {
+     "path": "../2026-12-27/images/relay-nr.png",
+     "sha256": "6e5b129182b8c0ea9b274fa50c5252ec7d517b0e0835b4d143f297ac22786b66",
+     "rgb_sha256": "883e10554507e4059e91a2afa94120040fa8c710e7ec7290378c3f1874850c47"
+    },
+    "neo-12": {
+     "path": "images/relay-12.png",
+     "sha256": "ac08bc27d4e0a2b4b611753b082e6dce9bddcfffdbfa6ebd70e4f0fd4b56e56f",
+     "rgb_sha256": "d2de613157a1104659c1e79283c68de21aebab44365ecfffc46378e7c8efca9c",
+     "own": 1.9209759266086988,
+     "common": 2.016593709658996,
+     "fixed": 1.9493296865282528,
+     "details": {
+      "crest": 0.16189962223421478,
+      "flutes": 0
+     },
+     "fixed_details": {
+      "crest": 0.26983270372369134,
+      "flutes": 0
+     },
+     "common_details": {
+      "crest": 0.26983270372369134,
+      "flutes": 0
+     }
+    },
+    "neo-128": {
+     "path": "images/relay-128.png",
+     "sha256": "de7c84b298738469b8952557cb5f28bd0f4fdf34f4d52bfefe058a17e936d6c4",
+     "rgb_sha256": "adcc31c58719f6e4cbcbd4edf5a665823e26b47ea101deb86b01c9f929db66d7",
+     "own": 0.8891976737196969,
+     "common": 1.0872525941583235,
+     "fixed": 0.9981924145565173,
+     "details": {
+      "crest": 0.053966540744738264,
+      "flutes": 0
+     },
+     "fixed_details": {
+      "crest": 0,
+      "flutes": 0
+     },
+     "common_details": {
+      "crest": 0.16189962223421478,
+      "flutes": 0
+     }
+    },
+    "neo-512": {
+     "path": "images/relay-512.png",
+     "sha256": "2f2253e1e98dbe8d110a0c6cd21a7315a24083b4cea909d641720d62f3684cbd",
+     "rgb_sha256": "d046677a06e38c265740d97349f7ad85dffb07a60396112c32c1f296dfd1decd"
+    },
+    "cycles-12": {
+     "path": "../2026-12-27/images/relay-cycles.png",
+     "sha256": "b7984bc7a394258eb1ed9d11fbdf01fac090280f7ac99fe911af98c42c616ca2",
+     "rgb_sha256": "36bb408b9f107a23627033ea99deaa31cd8149f438a4acad8df60b4f01d4449a",
+     "own": 2.090095557589713,
+     "common": 2.090095557589713,
+     "fixed": 2.128433411601873,
+     "details": {
+      "crest": 0.32379924446842956,
+      "flutes": 0
+     },
+     "fixed_details": {
+      "crest": 0.32379924446842956,
+      "flutes": 0
+     },
+     "common_details": {
+      "crest": 0.32379924446842956,
+      "flutes": 0
+     }
+    },
+    "cycles-128": {
+     "path": "../2026-12-27/images/relay-c128.png",
+     "sha256": "2bb74ba504494ed8b758dc2bb41e17991d5881002ac2f67ec58e546a3e98aa14",
+     "rgb_sha256": "695253a1dc6ce330edceaebe8c397466e7c8d906593921573a82aee6cbbb944e",
+     "own": 1.0510162179170262,
+     "common": 1.0510162179170262,
+     "fixed": 1.2121116786999147,
+     "details": {
+      "crest": 0.053966540744738264,
+      "flutes": 0
+     },
+     "fixed_details": {
+      "crest": 0.053966540744738264,
+      "flutes": 0
+     },
+     "common_details": {
+      "crest": 0.053966540744738264,
+      "flutes": 0
+     }
+    },
+    "cycles-512": {
+     "path": "../2026-12-27/images/relay-cr.png",
+     "sha256": "bb9ec580357e2b6a6f182654ad0addda5b587559dccafd715c0f751383b4fbcb",
+     "rgb_sha256": "c6119733b62c5d8cf70e692664e75f85a307d9e74fde4c8e0a32b91560b8759f"
+    }
+   }
+  }
+ },
+ "glb_sha256": {
+  "cube": "0fcb8ba2e171a138a7eb231f29a0105d2fe45da139f94ecdbd710fdcc07ca74e",
+  "hs01_plate_holes": "8898e388d450b039e4da7dc42df62d00d41183f4a19e9a7df2636a73851fc720",
+  "hs02_rounded_block": "d46c5a3876eb5256748191cf6a66b199681ebae94c93db935e73aa3c9a598599",
+  "ml01_product_shot": "a2b2029b2a8e882f5c909c2ec1438d8dd27c6a89867f23ca10ca9091bf602ffd",
+  "sc02_shelf_align": "8c25f577bfaedbb3d26860a2284fe939d8a0c72374fc217532ef0fd4efd5d6ce",
+  "sc05_snowman": "17363b77bd456b487bbc84962730ce6173556a0c2a69e5213f7cb924ed5ff8e5"
+ },
+ "timings": {
+  "stills": {
+   "amber": {
+    "12": {
+     "old": {
+      "n": 6,
+      "ms": 1935.541937,
+      "mib": 225.65625,
+      "range_ms": [
+       1926.981541,
+       2210.76
+      ],
+      "profile": "oidn",
+      "trace_ms": 1868.141395,
+      "denoise_ms": 41.633812
+     },
+     "neo": {
+      "n": 6,
+      "ms": 2170.198917,
+      "mib": 460.015625,
+      "range_ms": [
+       2154.891209,
+       2359.596
+      ],
+      "profile": "oidn-still",
+      "trace_ms": 1896.411437,
+      "denoise_ms": 245.225458
+     },
+     "cycles": {
+      "n": 6,
+      "ms": 3731.285896,
+      "mib": 1082.554688,
+      "range_ms": [
+       3719.461917,
+       4010.289292
+      ],
+      "profile": "OIDN High + Accurate"
+     }
+    },
+    "128": {
+     "old": {
+      "n": 3,
+      "ms": 18527.129375,
+      "mib": 528.15625,
+      "range_ms": [
+       18188.944792,
+       20208.017083
+      ],
+      "profile": "oidn-quality",
+      "trace_ms": 18090.262333,
+      "denoise_ms": 391.434584
+     },
+     "neo": {
+      "n": 3,
+      "ms": 18249.159875,
+      "mib": 526.46875,
+      "range_ms": [
+       18022.547208,
+       19013.167625
+      ],
+      "profile": "oidn-quality",
+      "trace_ms": 17854.468833,
+      "denoise_ms": 369.210875
+     },
+     "cycles": {
+      "n": 3,
+      "ms": 28881.031,
+      "mib": 1082.359375,
+      "range_ms": [
+       27866.335958,
+       33219.998583
+      ],
+      "profile": "OIDN High + Accurate"
+     }
+    }
+   },
+   "zephyr": {
+    "12": {
+     "old": {
+      "n": 6,
+      "ms": 1642.815772,
+      "mib": 227.34375,
+      "range_ms": [
+       1639.616125,
+       1967.056708
+      ],
+      "profile": "oidn",
+      "trace_ms": 1576.844396,
+      "denoise_ms": 41.790937
+     },
+     "neo": {
+      "n": 6,
+      "ms": 1856.52323,
+      "mib": 457.851562,
+      "range_ms": [
+       1850.125792,
+       1965.601792
+      ],
+      "profile": "oidn-still",
+      "trace_ms": 1588.02975,
+      "denoise_ms": 240.425938
+     },
+     "cycles": {
+      "n": 6,
+      "ms": 3310.813145,
+      "mib": 1073.710938,
+      "range_ms": [
+       3290.605042,
+       4101.677292
+      ],
+      "profile": "OIDN High + Accurate"
+     }
+    },
+    "128": {
+     "old": {
+      "n": 3,
+      "ms": 13321.292125,
+      "mib": 526.5625,
+      "range_ms": [
+       13267.450584,
+       13384.12375
+      ],
+      "profile": "oidn-quality",
+      "trace_ms": 12928.555708,
+      "denoise_ms": 369.361
+     },
+     "neo": {
+      "n": 3,
+      "ms": 13105.605083,
+      "mib": 525.03125,
+      "range_ms": [
+       13101.155833,
+       13576.621875
+      ],
+      "profile": "oidn-quality",
+      "trace_ms": 12713.520042,
+      "denoise_ms": 368.500541
+     },
+     "cycles": {
+      "n": 3,
+      "ms": 21811.554,
+      "mib": 1073.21875,
+      "range_ms": [
+       21287.454333,
+       22181.457709
+      ],
+      "profile": "OIDN High + Accurate"
+     }
+    }
+   },
+   "relay": {
+    "12": {
+     "old": {
+      "n": 6,
+      "ms": 1371.583938,
+      "mib": 230.398438,
+      "range_ms": [
+       1367.664666,
+       2746.860458
+      ],
+      "profile": "oidn",
+      "trace_ms": 1302.717417,
+      "denoise_ms": 41.212396
+     },
+     "neo": {
+      "n": 6,
+      "ms": 1543.991021,
+      "mib": 464.429688,
+      "range_ms": [
+       1537.8405,
+       1737.728917
+      ],
+      "profile": "oidn-still",
+      "trace_ms": 1274.538187,
+      "denoise_ms": 242.871334
+     },
+     "cycles": {
+      "n": 6,
+      "ms": 3296.702979,
+      "mib": 1080.289062,
+      "range_ms": [
+       3285.662625,
+       3629.383333
+      ],
+      "profile": "OIDN High + Accurate"
+     }
+    },
+    "128": {
+     "old": {
+      "n": 3,
+      "ms": 13252.490792,
+      "mib": 536.96875,
+      "range_ms": [
+       13244.998084,
+       13394.637625
+      ],
+      "profile": "oidn-quality",
+      "trace_ms": 12850.949542,
+      "denoise_ms": 374.436125
+     },
+     "neo": {
+      "n": 3,
+      "ms": 13366.239125,
+      "mib": 533.015625,
+      "range_ms": [
+       12478.992708,
+       16638.156834
+      ],
+      "profile": "oidn-quality",
+      "trace_ms": 12967.301084,
+      "denoise_ms": 374.177333
+     },
+     "cycles": {
+      "n": 3,
+      "ms": 24188.529666,
+      "mib": 1079.828125,
+      "range_ms": [
+       23204.32375,
+       27274.829458
+      ],
+      "profile": "OIDN High + Accurate"
+     }
+    }
+   }
+  },
+  "scripts": {
+   "cube": {
+    "old": {
+     "n": 4,
+     "ms": 50.669083,
+     "mib": 33.992188,
+     "range_ms": [
+      50.149041,
+      51.256458
+     ]
+    },
+    "neo": {
+     "n": 4,
+     "ms": 30.670708,
+     "mib": 15.984375,
+     "range_ms": [
+      28.505375,
+      32.27675
+     ]
+    },
+    "blender": {
+     "n": 4,
+     "ms": 672.800437,
+     "mib": 246.351562,
+     "range_ms": [
+      669.384333,
+      674.9705
+     ]
+    },
+    "warm_ms": 22.126812
+   },
+   "hs01_plate_holes": {
+    "old": {
+     "n": 4,
+     "ms": 51.456063,
+     "mib": 34.171875,
+     "range_ms": [
+      50.91625,
+      51.663833
+     ]
+    },
+    "neo": {
+     "n": 4,
+     "ms": 32.595604,
+     "mib": 16.203125,
+     "range_ms": [
+      32.010875,
+      33.390834
+     ]
+    },
+    "blender": {
+     "n": 4,
+     "ms": 870.459751,
+     "mib": 250.890625,
+     "range_ms": [
+      868.532875,
+      874.209334
+     ]
+    },
+    "warm_ms": 221.668999
+   },
+   "hs02_rounded_block": {
+    "old": {
+     "n": 4,
+     "ms": 52.055,
+     "mib": 34.085938,
+     "range_ms": [
+      50.722541,
+      54.539291
+     ]
+    },
+    "neo": {
+     "n": 4,
+     "ms": 29.140459,
+     "mib": 16.101562,
+     "range_ms": [
+      28.503417,
+      29.830666
+     ]
+    },
+    "blender": {
+     "n": 4,
+     "ms": 674.279042,
+     "mib": 246.226562,
+     "range_ms": [
+      667.796167,
+      683.202125
+     ]
+    },
+    "warm_ms": 23.817125
+   },
+   "ml01_product_shot": {
+    "old": {
+     "n": 4,
+     "ms": 51.001187,
+     "mib": 34.0625,
+     "range_ms": [
+      49.946583,
+      51.948709
+     ]
+    },
+    "neo": {
+     "n": 4,
+     "ms": 31.321125,
+     "mib": 16.28125,
+     "range_ms": [
+      30.603459,
+      34.583542
+     ]
+    },
+    "blender": {
+     "n": 4,
+     "ms": 678.325605,
+     "mib": 248.421875,
+     "range_ms": [
+      676.055667,
+      719.679041
+     ]
+    },
+    "warm_ms": 34.694917
+   },
+   "sc02_shelf_align": {
+    "old": {
+     "n": 4,
+     "ms": 54.56075,
+     "mib": 34.1875,
+     "range_ms": [
+      54.104833,
+      55.902458
+     ]
+    },
+    "neo": {
+     "n": 4,
+     "ms": 30.72125,
+     "mib": 16.203125,
+     "range_ms": [
+      30.119417,
+      34.0625
+     ]
+    },
+    "blender": {
+     "n": 4,
+     "ms": 676.798104,
+     "mib": 247.210938,
+     "range_ms": [
+      665.079875,
+      696.274625
+     ]
+    },
+    "warm_ms": 26.810687
+   },
+   "sc05_snowman": {
+    "old": {
+     "n": 4,
+     "ms": 54.028167,
+     "mib": 33.90625,
+     "range_ms": [
+      51.6295,
+      55.131042
+     ]
+    },
+    "neo": {
+     "n": 4,
+     "ms": 32.532,
+     "mib": 16.140625,
+     "range_ms": [
+      31.554833,
+      33.260875
+     ]
+    },
+    "blender": {
+     "n": 4,
+     "ms": 710.394437,
+     "mib": 248.882812,
+     "range_ms": [
+      700.5915,
+      742.323417
+     ]
+    },
+    "warm_ms": 54.889438
+   }
+  },
+  "batch": {
+   "n": 12,
+   "ms": 58.303166,
+   "mib": 16.007812,
+   "range_ms": [
+    53.011792,
+    3245.739584
+   ],
+   "separate_ms": 196.54602,
+   "resident_ms": 384.514583
+  },
+  "fhd": {
+   "old": {
+    "n": 3,
+    "ms": 7400.688083,
+    "mib": 829.984375,
+    "range_ms": [
+     7361.165,
+     7668.201333
+    ]
+   },
+   "neo": {
+    "n": 3,
+    "ms": 8212.190083,
+    "mib": 1050.671875,
+    "range_ms": [
+     8202.003583,
+     8228.349541
+    ]
+   }
+  }
+ },
+ "memory": "0ab667daf44e66ec441daf485217f9d0565fb045",
+ "settings": {
+  "cap_12": "CPU defaults with OIDN available",
+  "cap_128": "OIDN High + Accurate",
+  "display": "AgX at 0 EV",
+  "dimensions": [
+   800,
+   600
+  ],
+  "shutter": 0,
+  "adaptive_threshold": 0.01,
+  "reference_seed": 51043,
+  "reference_neo": "adaptive at 512 spp",
+  "reference_cycles": "fixed 512 spp"
+ }
+}

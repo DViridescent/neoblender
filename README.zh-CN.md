@@ -8,19 +8,19 @@
 <p align="center">
   <a href="docs/images/readme/scenes/solstice.nb"><img src="docs/images/readme/solstice.png" width="100%" alt="《至日》金色浑仪环抱着青绿色大理石星球，拱廊和灯光倒映在水面上。点击查看完整场景源码。"></a><br>
   <a href="#跑分"><picture>
-    <source media="(max-width: 640px)" srcset="docs/benchmarks/2026-12-27/speed-zh-mobile.svg">
-    <img src="docs/benchmarks/2026-12-27/speed-zh.svg" width="100%" alt="六个 bpy 脚本分别新启进程导出 GLB，速度为 Blender 的 12.1–15.8 倍。三张静帧采样上限为 128，CPU 渲染速度为 Cycles 的 1.55–1.79 倍，进程峰值内存减少 50.3–50.7%。">
+    <source media="(max-width: 640px)" srcset="docs/benchmarks/2026-12-28/speed-zh-mobile.svg">
+    <img src="docs/benchmarks/2026-12-28/speed-zh.svg" width="100%" alt="六个支持的 bpy 脚本每次新启动导出 GLB，速度为 Blender 的 21.7–26.7 倍。三张 CPU 静帧采样上限为 128，速度为 Cycles 的 1.58–1.81 倍，峰值内存降低 50.6%–51.4%。">
   </picture></a>
 </p>
 
 <p align="center"><sub><a href="docs/images/readme/scenes/solstice.nb">《至日》场景源码</a> · NeoBlender 直接渲染 · 1600 × 640 · 96 spp · 无需外部素材<br>
-图下数据来自<a href="docs/benchmarks/2026-12-27/README.zh-CN.md">另外九项同机测试</a>，Mac mini M4 Pro，<a href="https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068">9474ce93</a> 对 Blender 5.3.0。<a href="https://ycfadzbaog3jkkzv-pg.agentspace.page/#zh">在线对比原图</a>。</sub></p>
+图下数字来自 M4 Pro 上与 Blender 5.3.0 的<a href="docs/benchmarks/2026-12-28/README.zh-CN.md">独立测试</a>。<a href="https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh">拖动分隔线对比三景原图</a>。</sub></p>
 
 ## 为什么用 NeoBlender
 
 - **想让 Agent 直接交付模型？** 拿五孔板举例，一次调用就能拿到 GLB 模型、标注尺寸的 SVG、四视图和 JSON 报告，还能检查网格是否水密。[看实际文件](#一条命令交付四份结果)
-- **每天跑很多短脚本？** 六个支持的 `bpy` 脚本从启动到写完 GLB，每个只需 **46–49 毫秒**。如果让 Blender 常驻，六项里它赢了四项。[两种用法并排看](#脚本导出-glb)
-- **没有显卡也要出图？** 下方这台相机用四个 CPU 线程渲染，NeoBlender 用了 **17.78 秒、528 MiB**，Cycles 用了 **27.50 秒、1,072 MiB**。镜片反光有差异，[点开 PNG 比一比](#cpu-渲染)。
+- **要批量生成模型？** 一条命令运行六个支持的 Python 脚本，导出六份 GLB 的中位耗时为 **58 毫秒**。常驻 Blender 跑完同组脚本需要 **385 毫秒**。[看逐项与批量耗时](#脚本导出-glb)。
+- **用 CPU 出图？** 四线程渲染下方的相机，NeoBlender 用了 **18.25 秒、526 MiB**，Cycles 用了 **28.88 秒、1,082 MiB**。[放大看镜片反光](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/amber/128/cycles/6/1)。
 - **成品还要给美术精修？** 借助 Blender 导出可编辑的 `.blend`，然后在 Blender 里继续手工建模、做模拟或搭复杂节点。
 
 可以用简洁的 `.nb` 场景脚本起步，也能复用[原生支持的 Python 脚本](docs/BPY_COMPAT.md)。建模、检查、导出 GLB 和路径追踪都可以在没装 Blender 的机器上完成。
@@ -93,71 +93,69 @@ neoblender bpy examples/05_bpy_compat.py --native-only --json --out out/part.glb
 
 ## 跑分
 
-在同一台 64 GB Mac mini M4 Pro 上，我们启动了 **137 个进程**，对比 [NeoBlender `9474ce93`](https://github.com/realDerekNee/neoblender/commit/9474ce9313f69bfa6ebf21efb637417c77aa8068) 和 Blender 5.3.0。整条命令的用时包含启动、读取输入和写出文件。速度比按 Blender 耗时中位数除以 NeoBlender 耗时中位数计算。
+**[在线对比三景，支持 1×、3× 和 6× 放大](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh)** · [测法和 27 张原图](docs/benchmarks/2026-12-28/README.zh-CN.md) · [逐次计时](docs/benchmarks/2026-12-28/metrics.csv) · [复算脚本](docs/benchmarks/2026-12-28/verify.py)
 
-[测法和全部 27 张原图](docs/benchmarks/2026-12-27/README.zh-CN.md) · [原始计时 CSV](docs/benchmarks/2026-12-27/metrics.csv) · [汇总 JSON](docs/benchmarks/2026-12-27/results.json) · [复算脚本](docs/benchmarks/2026-12-27/verify.py)
+NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) 与 Blender 5.3.0 在同一台 Mac mini M4 Pro（64 GiB）上运行。除标注常驻的项目外，计时均包含启动、读入和输出。速度比按耗时中位数计算。
 
 ### CPU 渲染
 
-**重点看镜片反光、风扇网罩和后排旋钮。** 点击任一图片就能查看 800 × 600 的原始 PNG。两边都用四个渲染线程、AgX、每像素最多 128 个样本、自适应阈值 0.01 和 OIDN 高质量降噪，预滤波为 Accurate。正反顺序各跑一次，取两次的中位数。内存为单进程峰值 RSS。
-
-**[在线对比 NeoBlender 与 Cycles](https://ycfadzbaog3jkkzv-pg.agentspace.page/#zh)**，拖动分界线切换两边的原图，放大 3 倍或 6 倍看细节。离线查看时，克隆仓库后用浏览器打开 [compare.html](docs/benchmarks/2026-12-27/compare.html)。
+两边都用四个 CPU 渲染线程、AgX、自适应采样和 OIDN。下图的**采样上限为 128**，两边都开 High 画质和 Accurate 预滤。点击可查看 800 × 600 原图。
 
 <table>
-  <tr><th width="50%">NeoBlender</th><th width="50%">Cycles</th></tr>
-  <tr><td colspan="2" align="center"><b>Amber · 第 20 帧</b> &nbsp; · &nbsp; 1.55×</td></tr>
+  <tr><th width="50%">NeoBlender</th><th width="50%">Blender Cycles</th></tr>
+  <tr><td colspan="2" align="center"><a href="https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/amber/128/cycles/3/0"><b>Amber · F20</b></a> &nbsp; · &nbsp; 1.58×</td></tr>
   <tr>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/amber-n128.png"><img src="docs/benchmarks/2026-12-27/images/amber-n128.png" width="100%" alt="NeoBlender · 相机的银色机身、皮纹与镜片反光"></a><br><b>17.78 s</b><br>528 MiB</td>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/amber-c128.png"><img src="docs/benchmarks/2026-12-27/images/amber-c128.png" width="100%" alt="Cycles · 相机的银色机身、皮纹与镜片反光"></a><br><b>27.50 s</b><br>1,072 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-28/images/amber-128.png"><img src="docs/benchmarks/2026-12-28/images/amber-128.png" width="100%" alt="NeoBlender · Amber · F20 · 128 spp"></a><br><b>18.25 s</b> · 526 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/amber-c128.png"><img src="docs/benchmarks/2026-12-27/images/amber-c128.png" width="100%" alt="Cycles · Amber · F20 · 128 spp"></a><br><b>28.88 s</b> · 1,082 MiB</td>
   </tr>
-  <tr><td colspan="2" align="center"><b>Zephyr · 第 20 帧</b> &nbsp; · &nbsp; 1.61×</td></tr>
+  <tr><td colspan="2" align="center"><a href="https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/128/cycles/3/0"><b>Zephyr · F20</b></a> &nbsp; · &nbsp; 1.66×</td></tr>
   <tr>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/zephyr-n128.png"><img src="docs/benchmarks/2026-12-27/images/zephyr-n128.png" width="100%" alt="NeoBlender · 风扇的黄铜网罩与橙色叶片"></a><br><b>13.23 s</b><br>528 MiB</td>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/zephyr-c128.png"><img src="docs/benchmarks/2026-12-27/images/zephyr-c128.png" width="100%" alt="Cycles · 风扇的黄铜网罩与橙色叶片"></a><br><b>21.25 s</b><br>1,062 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-28/images/zephyr-128.png"><img src="docs/benchmarks/2026-12-28/images/zephyr-128.png" width="100%" alt="NeoBlender · Zephyr · F20 · 128 spp"></a><br><b>13.11 s</b> · 525 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/zephyr-c128.png"><img src="docs/benchmarks/2026-12-27/images/zephyr-c128.png" width="100%" alt="Cycles · Zephyr · F20 · 128 spp"></a><br><b>21.81 s</b> · 1,073 MiB</td>
   </tr>
-  <tr><td colspan="2" align="center"><b>Relay · 第 30 帧</b> &nbsp; · &nbsp; 1.79×</td></tr>
+  <tr><td colspan="2" align="center"><a href="https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/relay/128/cycles/3/0"><b>Relay · F30</b></a> &nbsp; · &nbsp; 1.81×</td></tr>
   <tr>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/relay-n128.png"><img src="docs/benchmarks/2026-12-27/images/relay-n128.png" width="100%" alt="NeoBlender · 银色旋钮对焦，橙色和青色旋钮虚焦"></a><br><b>13.43 s</b><br>531 MiB</td>
-    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/relay-c128.png"><img src="docs/benchmarks/2026-12-27/images/relay-c128.png" width="100%" alt="Cycles · 银色旋钮对焦，橙色和青色旋钮虚焦"></a><br><b>24.06 s</b><br>1,070 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-28/images/relay-128.png"><img src="docs/benchmarks/2026-12-28/images/relay-128.png" width="100%" alt="NeoBlender · Relay · F30 · 128 spp"></a><br><b>13.37 s</b> · 533 MiB</td>
+    <td align="center" width="50%"><a href="docs/benchmarks/2026-12-27/images/relay-c128.png"><img src="docs/benchmarks/2026-12-27/images/relay-c128.png" width="100%" alt="Cycles · Relay · F30 · 128 spp"></a><br><b>24.19 s</b> · 1,080 MiB</td>
   </tr>
 </table>
 
-**用时减少了 35–44%，峰值内存省了一半左右。** 三张图都是 Cycles 的误差更低。用各自的 512 样本参考图衡量，NeoBlender 的误差高 2–5%。两边统一用 Cycles 参考图时，差距为 10–21%，其中也包含材质、光照和显示变换的差异。
+**画面差多少？** NeoBlender 的峰值内存比 Cycles 低 **50.6%–51.4%**。统一用 Cycles 512 采样图作参考，128 采样下 NeoBlender 的亮度误差仍高 3%–14%。场景转换、材质和滤波都会影响结果。Cycles 读取预先转换的 `.blend`，NeoBlender 读取 `.nb` 源文件。
 
-<details>
-<summary>查看逐景误差、低采样结果和降噪建议</summary>
+**采样上限为 12 时**，两版共用旧版 NeoBlender 的高采样参考图，新版 CPU 默认设置把整图亮度误差降低了 **21%–22%**，每张图多用 0.17–0.23 秒和约 230 MiB 内存。[放大对比风扇金圈](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/old/6/0)。改用同一张 Cycles 参考图，NeoBlender 在相机和旋钮上更接近参考，Cycles 在风扇上更接近。
 
-| 静帧 | Neo 对自身参考 | Neo 对 Cycles 参考 | Cycles 对自身参考 |
-|:--|--:|--:|--:|
-| Amber | 1.63 | 1.87 | 1.55 |
-| Zephyr | 1.97 | 2.25 | 1.87 |
-| Relay | 1.07 | 1.16 | 1.05 |
+| CPU 预览 · 上限 12 spp | NeoBlender | Cycles | 亮度误差 · Neo / Cycles¹ |
+| :-- | --: | --: | --: |
+| [Amber · F20](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/amber/12/cycles/3/0) | 2.17 s | 3.73 s | 2.757 / 2.772 |
+| [Zephyr · F20](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/cycles/3/0) | 1.86 s | 3.31 s | 3.058 / 2.918 |
+| [Relay · F30](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/relay/12/cycles/3/0) | 1.54 s | 3.30 s | 2.017 / 2.090 |
 
-这里统计 8 位显示图像的亮度均方根误差，越低越好。512 样本参考图也有残余噪声。[完整对照](docs/benchmarks/2026-12-27/README.zh-CN.md)另列了局部碎点率，以及采样上限为 12、16、24 和 128 时的表现。
+¹ 亮度均方根误差越低，越接近同一张 Cycles 512 参考图。两边都开了自适应采样，相同上限下实际光线数可能不同。[另外 17 个画面的复核](docs/benchmarks/2026-12-28/validation.csv) · [上轮 12–128 采样测试](docs/benchmarks/2026-12-27/README.zh-CN.md)。
 
-- **先看构图。** 两边上限都设为 12，NeoBlender 自动选择 Fast，Cycles 选择 High。NeoBlender 速度为 Cycles 的 1.88–2.35 倍，对各自参考图的误差高 20–23%。
-- **细看材质。** 试试 `NB_DENOISER=quality` 配合 `-s 16`。在上面三张图里，比 Cycles 上限 12 时少用 21–33% 的时间。统一对照 Cycles 参考图时，只有 Relay 的误差更低。
-
-Cycles 读取预先转换好的 `.blend`，NeoBlender 直接读取 `.nb`。转换时间未计入。这里指定了采样上限，Cycles 在这台机器上的出厂上限为 4096。三张静帧都关闭运动模糊。
-
-</details>
+**出 4K 大图时**，限制 CPU 降噪临时内存后，风扇场景在 3840 × 2160、12 采样、High 画质和 Accurate 预滤下，进程峰值从 **3,807 降至 1,921 MiB**，PNG 逐字节相同。用时从 34.87 秒增至 36.12 秒。[NeoBlender 前后对照](docs/benchmarks/2026-12-28/memory.csv)。
 
 ### 脚本导出 GLB
 
-让 `neoblender bpy --native-only` 和 Blender 分别执行**同样的六份 Python 脚本**。用时单位为**毫秒**，Blender 的两项依次为新启进程和常驻进程内运行脚本的耗时。速度比只比较双方都新启进程的情况。每行最快的用时加粗。
+一条命令跑完六个支持的脚本只用 **58.3 毫秒**，分别启动 NeoBlender 合计 196.5 毫秒，在已启动的 Blender 里运行合计 384.5 毫秒。批处理中的每份脚本都单独在子进程里执行，六份 GLB 均与原生单独导出逐字节一致。[批量模式说明](docs/BPY_COMPAT.md#export-a-group-of-scripts)。
 
-| 脚本和速度比 | Neo | Blender 新启 / 常驻 |
-|:--|--:|--:|
-| [五孔板](docs/benchmarks/2026-12-27/inputs/hs01_plate_holes.py) · 15.75× | **48.5** | 764.6 / 220.6 |
-| [雪人](docs/benchmarks/2026-12-27/inputs/sc05_snowman.py) · 12.67× | **48.0** | 608.4 / 59.1 |
-| [产品布景](docs/benchmarks/2026-12-27/inputs/ml01_product_shot.py) · 12.35× | 47.7 | 589.2 / **38.6** |
-| [置物架](docs/benchmarks/2026-12-27/inputs/sc02_shelf_align.py) · 12.13× | 47.8 | 579.3 / **32.1** |
-| [倒角块](docs/benchmarks/2026-12-27/inputs/hs02_rounded_block.py) · 12.40× | 46.4 | 575.7 / **28.3** |
-| [立方体](docs/benchmarks/2026-12-27/inputs/cube.py) · 12.45× | 46.1 | 574.1 / **27.3** |
+```bash
+neoblender bpy --batch models docs/benchmarks/2026-12-27/inputs/*.py --json
+```
 
-如果每个任务都要启动一次 Blender，短脚本花在启动上的时间尤其多。如果 Blender 已经开着，直接在里面做立方体更快。碰到五次布尔切孔，NeoBlender 仍然只用 **48.5 毫秒**，常驻 Blender 需要 **220.6 毫秒**。
+请使用新目录和可信脚本。上方数字为中位数。第一次批量启动耗时 3.25 秒，其后 11 次为 53–71 毫秒。[单独复测首次启动](docs/benchmarks/2026-12-28/startup.csv)。
 
-换成[六行 DSL](docs/benchmarks/2026-12-27/inputs/plate.nb)，只导出 GLB 的耗时中位数是 **5.15 毫秒**，共新启八次。五孔板的包围盒和体积在测量精度内一致，三角形数量有差异（736 对 765）。四视图和图纸的耗时另计。
+| 单个脚本 · 毫秒 | Neo | Blender 新启动 | Blender 常驻 |
+| :-- | --: | --: | --: |
+| [五孔板](docs/benchmarks/2026-12-27/inputs/hs01_plate_holes.py) | **32.6** | 870.5 | 221.7 |
+| [雪人](docs/benchmarks/2026-12-27/inputs/sc05_snowman.py) | **32.5** | 710.4 | 54.9 |
+| [产品布景](docs/benchmarks/2026-12-27/inputs/ml01_product_shot.py) | **31.3** | 678.3 | 34.7 |
+| [置物架](docs/benchmarks/2026-12-27/inputs/sc02_shelf_align.py) | 30.7 | 676.8 | **26.8** |
+| [倒角块](docs/benchmarks/2026-12-27/inputs/hs02_rounded_block.py) | 29.1 | 674.3 | **23.8** |
+| [立方体](docs/benchmarks/2026-12-27/inputs/cube.py) | 30.7 | 672.8 | **22.1** |
+
+单跑立方体、倒角块和置物架时，已启动的 Blender 仍更快。原生路径支持 [bpy 的一部分](docs/BPY_COMPAT.md)，两边的网格拓扑可能不同。需要完全遵循 Blender 行为时，用 `--blender-only`。
+
+在[上一轮测试](docs/benchmarks/2026-12-27/README.zh-CN.md)中，换成[六行 DSL](docs/benchmarks/2026-12-27/inputs/plate.nb)，只导出 GLB 的耗时中位数是 **5.15 毫秒**，共新启八次。五孔板的包围盒和体积在测量精度内一致，三角形数量有差异（736 对 765）。四视图和图纸的耗时另计。
 
 ### Agent
 
@@ -567,7 +565,7 @@ flowchart LR
 - [架构](docs/ARCHITECTURE.md) · [NVIDIA 后端](docs/NVIDIA.md) · [和 Cycles 的 PBR 对齐](docs/PBR_PARITY.md) · [bpy 兼容](docs/BPY_COMPAT.md) · [早期跑分（第 4 轮，M4 Max）](docs/BENCHMARKS.md)
 - [Agent DSL 参考](SKILL.md) · [GBNF 语法](grammar/neoblender.gbnf) · [three.js 互通](interop/three/README.md) · [大模型评测框架](bench/eval/README.md)
 - [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [安全](SECURITY.md) · [更新日志](CHANGELOG.md)
-- [CPU 渲染](docs/CPU_RENDERING.md) · [网页导出](interop/web/README.md) · [实测数据和原图](docs/benchmarks/2026-12-27/README.zh-CN.md) · [图库场景](docs/images/readme/scenes) · [历史图表生成脚本](docs/images/readme/src)
+- [CPU 渲染](docs/CPU_RENDERING.md) · [网页导出](interop/web/README.md) · [实测数据和原图](docs/benchmarks/2026-12-28/README.zh-CN.md) · [图库场景](docs/images/readme/scenes) · [历史图表生成脚本](docs/images/readme/src)
 
 ## 许可证
 

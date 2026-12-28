@@ -1,0 +1,150 @@
+# M4 Pro 上的 CPU 静帧和 Python 导出实测
+
+[English](README.md) · [返回 NeoBlender](../../../README.zh-CN.md) · **[在线比较原图](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh)** · [逐次计时](metrics.csv) · [汇总](results.json) · [复算](verify.py)
+
+改进矩形灯采样和 CPU 静帧降噪后，三幅图在 12 采样下相对同一张旧版高采样参考图的亮度误差降低 **21%–22%**。[放大风扇网罩交叉处](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/old/6/1) 可以直接观察变化。六个 Python 脚本用新批量命令导出六份 GLB，连启动的中位用时为 58.3 毫秒。
+
+## 测试版本
+
+| 版本 | 测试内容 |
+| :-- | :-- |
+| [`a9b60493`](https://github.com/realDerekNee/neoblender/commit/a9b60493e397225aa682b0b86246660373831f54) | 本轮优化前的 main |
+| [`75f38f83`](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) | CPython 适配器字节码、矩形灯采样、CPU 静帧降噪 |
+| [`ac1d0132`](https://github.com/realDerekNee/neoblender/commit/ac1d0132c0c857592231acd3921adb87376baa73) | 批量导出原生 GLB，另测 17 个画面 |
+| [`0ab667da`](https://github.com/realDerekNee/neoblender/commit/0ab667daf44e66ec441daf485217f9d0565fb045) | 大图 CPU 降噪内存控制 |
+
+测试于 2026 年 12 月 28 日 UTC 开始，在一台 Mac mini M4 Pro 上进行，64 GiB 内存、macOS 27.0.1、arm64、CPython 3.12.11、Blender 5.3.0（`02f0899d78e3`）。采用 release 构建，四个 CPU 渲染线程，关闭 NeoBlender 常驻进程。本次数据只覆盖本机静帧和导出，显卡、浏览器和整段动画需要单独评估。
+
+## 查看原图
+
+两边均输出 800 × 600 RGB8 PNG，AgX、0 EV、零快门时长，开启自适应采样，阈值 0.01、最小采样自动，使用 CPU OIDN。两版 NeoBlender 读取相同的本机 AgX 色彩表。12 采样时，旧版默认使用 Fast，新版的辅助图用 Balanced 预滤、颜色用 High。Cycles 全程使用 High 和 Accurate。128 采样时，NeoBlender 也显式选择 High 和 Accurate。
+
+- **秒数和 MiB** 分别取中位数，计时从进程启动到 PNG 写完并退出。峰值进程 RSS 由 macOS `wait4` 记录。12 采样每项跑六次，覆盖三种程序的六种顺序。128 采样每项轮换跑三次。采样数是上限，实际路径数和材质实现会有差异。
+- **固定**以旧版 NeoBlender 的 512 参考图为准，两版的比较目标相同。**各自**以对应引擎及版本的 512 参考图为准。**Cycles** 统一以 Cycles 的 512 参考图为准，还会计入场景转换、色彩和着色差异。
+- 误差为显示图按 Rec.709 系数计算的亮度均方根误差，范围 0–255，越低越接近参考。参考图种子为 51043，两版 NeoBlender 自适应采样上限均为 512，Cycles 固定采 512 次。参考图本身仍有噪声。
+- 表格最后两列是相对**各自**参考图的局部高频异常率。先将亮度差减去它的高斯模糊结果（σ 为 1 像素，半径 3，边界反射），再统计绝对残差超过 10 的像素比例。窗口沿用[上轮对照](../2026-12-27/README.zh-CN.md)。在线页可给两项指标同时改选统一参考图。
+
+### Amber · F20
+
+[场景](../../../examples/optics/amber-motion.nb) · [放大 6×](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/amber/12/old/6/0) · [旧版 512](../2026-12-27/images/amber-nr.png) · [新版 512](images/amber-512.png) · [Cycles 512](../2026-12-27/images/amber-cr.png)
+
+从左到右为旧版、新版和 Cycles，采样上限为 12。
+
+<p><a href="../2026-12-27/images/amber-neo.png"><img src="../2026-12-27/images/amber-neo.png" width="32%" alt="Amber · 旧版 · 12 spp"></a> <a href="images/amber-12.png"><img src="images/amber-12.png" width="32%" alt="Amber · 新版 · 12 spp"></a> <a href="../2026-12-27/images/amber-cycles.png"><img src="../2026-12-27/images/amber-cycles.png" width="32%" alt="Amber · Cycles · 12 spp"></a></p>
+
+| PNG | s | MiB | 固定 | 各自 | Cycles | 白反光 | 蓝反光 |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
+| [旧版 12](../2026-12-27/images/amber-neo.png) | 1.94 | 225.7 | 3.371 | 3.371 | 3.422 | 4.76% | 1.67% |
+| [新版 12](images/amber-12.png) | 2.17 | 460.0 | 2.617 | 2.610 | 2.757 | 3.92% | 0.90% |
+| [Cycles 12](../2026-12-27/images/amber-cycles.png) | 3.73 | 1082.6 | 2.956 | 2.772 | 2.772 | 6.67% | 2.70% |
+| [旧版 128](../2026-12-27/images/amber-n128.png) | 18.53 | 528.2 | 1.633 | 1.633 | 1.873 | 2.33% | 0.51% |
+| [新版 128](images/amber-128.png) | 18.25 | 526.5 | 1.513 | 1.493 | 1.768 | 2.65% | 0.47% |
+| [Cycles 128](../2026-12-27/images/amber-c128.png) | 28.88 | 1082.4 | 1.872 | 1.552 | 1.552 | 2.96% | 0.68% |
+
+### Zephyr · F20
+
+[场景](../../../examples/optics/zephyr-motion.nb) · [放大 6×](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/old/6/0) · [旧版 512](../2026-12-27/images/zephyr-nr.png) · [新版 512](images/zephyr-512.png) · [Cycles 512](../2026-12-27/images/zephyr-cr.png)
+
+从左到右为旧版、新版和 Cycles，采样上限为 12。
+
+<p><a href="../2026-12-27/images/zephyr-neo.png"><img src="../2026-12-27/images/zephyr-neo.png" width="32%" alt="Zephyr · 旧版 · 12 spp"></a> <a href="images/zephyr-12.png"><img src="images/zephyr-12.png" width="32%" alt="Zephyr · 新版 · 12 spp"></a> <a href="../2026-12-27/images/zephyr-cycles.png"><img src="../2026-12-27/images/zephyr-cycles.png" width="32%" alt="Zephyr · Cycles · 12 spp"></a></p>
+
+| PNG | s | MiB | 固定 | 各自 | Cycles | 金圈 | 网罩 |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
+| [旧版 12](../2026-12-27/images/zephyr-neo.png) | 1.64 | 227.3 | 3.593 | 3.593 | 3.810 | 17.99% | 10.95% |
+| [新版 12](images/zephyr-12.png) | 1.86 | 457.9 | 2.824 | 2.767 | 3.058 | 13.17% | 7.16% |
+| [Cycles 12](../2026-12-27/images/zephyr-cycles.png) | 3.31 | 1073.7 | 3.143 | 2.918 | 2.918 | 12.58% | 7.79% |
+| [旧版 128](../2026-12-27/images/zephyr-n128.png) | 13.32 | 526.6 | 1.968 | 1.968 | 2.251 | 5.08% | 4.75% |
+| [新版 128](images/zephyr-128.png) | 13.11 | 525.0 | 1.840 | 1.694 | 2.134 | 3.26% | 3.27% |
+| [Cycles 128](../2026-12-27/images/zephyr-c128.png) | 21.81 | 1073.2 | 2.274 | 1.872 | 1.872 | 7.17% | 4.58% |
+
+### Relay · F30
+
+[场景](../../../examples/optics/relay-motion.nb) · [放大 6×](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/relay/12/old/6/0) · [旧版 512](../2026-12-27/images/relay-nr.png) · [新版 512](images/relay-512.png) · [Cycles 512](../2026-12-27/images/relay-cr.png)
+
+从左到右为旧版、新版和 Cycles，采样上限为 12。
+
+<p><a href="../2026-12-27/images/relay-neo.png"><img src="../2026-12-27/images/relay-neo.png" width="32%" alt="Relay · 旧版 · 12 spp"></a> <a href="images/relay-12.png"><img src="images/relay-12.png" width="32%" alt="Relay · 新版 · 12 spp"></a> <a href="../2026-12-27/images/relay-cycles.png"><img src="../2026-12-27/images/relay-cycles.png" width="32%" alt="Relay · Cycles · 12 spp"></a></p>
+
+| PNG | s | MiB | 固定 | 各自 | Cycles | 银边 | 细槽 |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
+| [旧版 12](../2026-12-27/images/relay-neo.png) | 1.37 | 230.4 | 2.510 | 2.510 | 2.567 | 0.97% | 0.00% |
+| [新版 12](images/relay-12.png) | 1.54 | 464.4 | 1.949 | 1.921 | 2.017 | 0.16% | 0.00% |
+| [Cycles 12](../2026-12-27/images/relay-cycles.png) | 3.30 | 1080.3 | 2.128 | 2.090 | 2.090 | 0.32% | 0.00% |
+| [旧版 128](../2026-12-27/images/relay-n128.png) | 13.25 | 537.0 | 1.074 | 1.074 | 1.157 | 0.16% | 0.00% |
+| [新版 128](images/relay-128.png) | 13.37 | 533.0 | 0.998 | 0.889 | 1.087 | 0.05% | 0.00% |
+| [Cycles 128](../2026-12-27/images/relay-c128.png) | 24.19 | 1079.8 | 1.212 | 1.051 | 1.051 | 0.05% | 0.00% |
+
+### 改进和代价
+
+采样上限 12、参考图固定时，三景的整图误差降低 21.4%–22.4%。同一标准下，风扇网罩的异常率从 10.95% 降至 7.16%，金圈从 17.99% 降至 13.95%。每张图多用 172–235 毫秒和 231–234 MiB 峰值内存。需要更轻的降噪时可设置 `NB_OIDN_QUALITY=fast`，新的灯光采样仍然生效。新默认降噪适用于有 CPU OIDN、采样上限 12–64、65,536–2,097,152 像素的独立 CPU 静帧。[选择条件](../../CPU_RENDERING.md)
+
+共用 Cycles 参考图时，12 采样的相机和旋钮误差更低，风扇仍高 4.8%。128 采样对旧版固定参考图的误差改善了 6.5%–7.4%，但统一使用 Cycles 参考图后，NeoBlender 的误差仍比 Cycles 高 3.4%–14.0%。局部也有退步。128 采样时，相机白反光相对固定参考多一个异常像素，比例从 2.33% 变为 2.43%。异常率不能单独代表锐度。
+
+[另 17 个画面](validation.csv) 各用旧版 CPU High、上限 256、种子 51043 的参考图比较两版 12 采样。三张取上述三景的下一帧，800 × 600。其余 14 张取自样例和图库，400 × 300，覆盖玻璃、室内和浑天仪等场景。误差均有降低，降幅 7.3%–24.3%，中位数 17.1%。这些是单张复核，部分样例参与过开发，不计入 Cycles 测速。
+
+## 大图降噪内存
+
+风扇 F20，采样上限 12。这里比较 `ac1d0132` 与 `0ab667da`，只改变 CPU OIDN 的临时内存预算。4K 默认两版均选择 Fast，High 使用 `NB_DENOISER=quality`。每一行的前后和重复输出均逐字节一致。预算按每个滤镜计算，进程还需要存放胶片、几何和其他缓冲。[16 次原始记录](memory.csv)
+
+| 分辨率 · 降噪 | 每版次数 | 前 → 后 · MiB | 前 → 后 · 秒 |
+| :-- | --: | --: | --: |
+| 1920 × 1080 · High | 3 | 1,702 → 1,107 | 8.81 → 8.88 |
+| 3840 × 2160 · High | 3 | 3,807 → 1,921 | 34.87 → 36.12 |
+| 3840 × 2160 · Auto | 2 | 2,090 → 1,540 | 29.02 → 30.17 |
+
+## 六个 Python 脚本导出 GLB
+
+每行是一份可信脚本。两版 NeoBlender 单独运行时都使用 `bpy --native-only`。新进程按启动至导出退出计时，常驻 Blender 只计进程内执行脚本至写完 GLB。每个程序每份脚本新启四次。常驻 Blender 启动四个会话，每个先热身一轮，再正反顺序测两轮，表中取八次中位数。不同引擎的三角形、材质和文件大小可能有差异。逐字节校验只用于不同版本与调用方式的 NeoBlender。
+
+| 脚本 · 毫秒 | 旧版 | 新版 | Blender 新启 | Blender 常驻 |
+| :-- | --: | --: | --: | --: |
+| [cube](../2026-12-27/inputs/cube.py) | 50.7 | 30.7 | 672.8 | 22.1 |
+| [hs01_plate_holes](../2026-12-27/inputs/hs01_plate_holes.py) | 51.5 | 32.6 | 870.5 | 221.7 |
+| [hs02_rounded_block](../2026-12-27/inputs/hs02_rounded_block.py) | 52.1 | 29.1 | 674.3 | 23.8 |
+| [ml01_product_shot](../2026-12-27/inputs/ml01_product_shot.py) | 51.0 | 31.3 | 678.3 | 34.7 |
+| [sc02_shelf_align](../2026-12-27/inputs/sc02_shelf_align.py) | 54.6 | 30.7 | 676.8 | 26.8 |
+| [sc05_snowman](../2026-12-27/inputs/sc05_snowman.py) | 54.0 | 32.5 | 710.4 | 54.9 |
+
+批量命令复用原生几何和 GLB 回读。在 Unix 上，加载器为每份脚本派生独立子进程，前一份脚本对模块的修改不会传给下一份。其他平台逐个启动解释器。请使用新目录。[兼容范围与失败处理](../../BPY_COMPAT.md)
+
+- 在 `ac1d0132` 上交替测 12 轮，两边都开 `--json`。批量命令中位耗时 **58.30 毫秒**，分别启动六次的总耗时中位数为 **196.55 毫秒**，吞吐量提升至 **3.37 倍**。Blender 每轮六份脚本的进程内用时之和取中位数为 384.51 毫秒。两版原生 GLB 和[四个 Python 版本](interpreters.csv)中各批次的对应文件逐字节相同。
+- **首次启动有波动。** 第一批耗时 3,245.74 毫秒，已计入统计，CLI 内部只记录了 70.18 毫秒。后 11 次耗时为 53–71 毫秒。另取[六份新复制的可执行文件](startup.csv)，各自首次和第二次批量运行的中位数为 171 和 57 毫秒。CLI 计时之外的延迟原因尚未确认。新进程也可能命中操作系统缓存。
+- [metrics.csv](metrics.csv) 含 247 条命令和 72 次进程内观测，后者包含 24 次热身。六次单独运行的时间按轮次求和。批量输出的文件摘要按上表顺序排列。峰值 RSS 是单个进程的统计，不代表整棵进程树的合计。
+
+## 复测
+
+请保留相邻的两个日期目录。校验文件只需 Python 3，复算画面另需 NumPy、Pillow 和 SciPy。本地克隆后用浏览器打开[对照页](compare.html)即可离线查看。[上轮说明](../2026-12-27/README.zh-CN.md)里有更多采样档位和 Blender 场景准备命令。沿用的 Cycles 和旧版测试图都已重跑并确认解码后的 RGB 相同，Cycles 参考图来自上轮存档。
+
+在仓库根目录执行下列命令。把 release 版程序放在 PATH 中，确保本机可使用 CPU OIDN 和同一份 Blender AgX 色彩表。不同版本请用不同输出目录。另两景为 `zephyr` 第 20 帧和 `relay` 第 30 帧。
+
+```bash
+suite=docs/benchmarks/2026-12-28
+inputs=docs/benchmarks/2026-12-27/inputs
+python3 "$suite/verify.py" --pixels
+export RAYON_NUM_THREADS=4 OIDN_NUM_THREADS=4 NEOBLENDER_DAEMON=0
+export NB_DISABLE_METAL=1 NB_DEVICE=cpu NB_OIDN_DEVICE=cpu
+unset NB_DENOISER NB_OIDN_QUALITY NB_OIDN_PREFILTER NB_ADAPTIVE
+out="$(mktemp -d)"
+name=amber
+frame=20
+scene="examples/optics/$name-motion.nb"
+time neoblender eval "$scene" --device cpu --frame "$frame" -s 12 --pathtrace "$out/default.png" --json
+time env NB_DENOISER=quality neoblender eval "$scene" --device cpu --frame "$frame" -s 128 --pathtrace "$out/high.png" --json
+NB_DENOISER=quality neoblender eval "$scene" --device cpu --frame "$frame" -s 512 --seed 51043 --pathtrace "$out/reference.png" --json
+time neoblender bpy --batch "$out/models" "$inputs"/*.py --json
+time env NB_DENOISER=quality neoblender eval examples/optics/zephyr-motion.nb --device cpu --frame 20 -s 12 -W 3840 -H 2160 --pathtrace "$out/uhd.png" --json
+```
+
+Cycles 使用[同一个控制脚本](../2026-12-27/cycles_control.py)，将 Blender 5.3.0 放入 PATH。场景转换只做一次，之后每次新启动计时。
+
+```bash
+tool="$PWD/docs/benchmarks/2026-12-27/cycles_control.py"
+export NEOBLENDER_BLENDER="$(command -v blender)"
+blend=(blender --background --offline-mode --factory-startup --disable-autoexec --threads 4)
+NEOBLENDER_BLENDER_MODE=oneshot neoblender eval "$scene" --device cpu --frame 20 -W 960 -H 600 --out "$out/bridge.blend" --json
+"${blend[@]}" --python-exit-code 1 --python "$tool" -- prepare "$name" "$out"
+for cap in 12 128 512; do
+  time "${blend[@]}" "$out/shot.blend" --python-exit-code 1 --python "$tool" -- render "$name" "$out" "$cap"
+done
+```
