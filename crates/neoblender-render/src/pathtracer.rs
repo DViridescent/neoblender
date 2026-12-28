@@ -8691,6 +8691,8 @@ pub struct AnimRenderStats {
     pub render_cpu_ms: f64,
     /// Frames delivered through the CPU, including exact holds.
     pub cpu_frames: usize,
+    /// Frames completed on the resident NVIDIA tracer, excluding failed attempts.
+    pub optix_frames: usize,
     /// Additional independently traced CPU observations before an aligned
     /// cut. Included in CPU time, excluded from delivered frame counts.
     pub cpu_preroll_frames: usize,
@@ -9882,7 +9884,7 @@ impl AnimSequenceRenderer {
             match result {
                 Ok(frame) => return Ok(frame),
                 Err(e) if require_gpu => return Err(format!("NVIDIA frame failed: {e}")),
-                Err(e) => eprintln!("hb: NVIDIA frame failed ({e}); using CPU"),
+                Err(e) => eprintln!("nb: NVIDIA frame failed ({e}); retrying with independent frames"),
             }
         }
 
@@ -10141,6 +10143,8 @@ impl AnimSequenceRenderer {
             return Some(Err(error));
         }
         let frame_out = result_gpu?;
+        self.stats.denoiser = gpu.profile.denoiser;
+        self.stats.optix_frames += 1;
         self.stats.frames_rendered += 1;
         Some(Ok(PendingAnimFrame::Cuda(frame_out, (cam_main, [ap_main, foc_main]))))
     }

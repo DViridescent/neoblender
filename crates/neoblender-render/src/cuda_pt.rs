@@ -1726,6 +1726,7 @@ pub(crate) struct AnimFrameGpu {
 
 #[derive(Clone, Debug, Default)]
 pub struct GpuAnimProfile {
+    pub denoiser: &'static str,
     pub build_gpu_ms: f64,
     pub refit_gpu_ms: f64,
     pub trace_gpu_ms: f64,
@@ -2133,6 +2134,7 @@ impl GpuAnimSession {
         if !finalize {
             return Ok(None);
         }
+        self.profile.denoiser = if dn { dn_kind.name() } else { "none" };
         let rb = std::time::Instant::now();
         if gpu_finish && out.rgba_ok != 0 {
             self.profile.readback_cpu_ms += out.readback_ms;

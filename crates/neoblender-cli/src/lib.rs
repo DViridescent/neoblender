@@ -638,6 +638,7 @@ fn video_details(st: &AnimRenderStats, width: u32, height: u32, mode: VideoMode,
             "comparisons": s.comparisons, "single_ms": s.single_ms, "dual_ms": s.dual_ms
         })),
         "cpu_frames": st.cpu_frames, "single_frame_gpu_frames": st.single_frame_gpu_frames,
+        "optix_frames": st.optix_frames,
         "static_reuse_frames": st.static_reuse_frames,
         "cpu_traced_frames": (spp.is_some() && st.cpu_frames == st.frames_rendered)
             .then(|| st.cpu_frames.saturating_sub(st.static_reuse_frames)),

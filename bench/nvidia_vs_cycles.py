@@ -65,13 +65,41 @@ def jsonl(txt, prefix=""):
     return out
 
 
+def nvidia(cmd, env):
+    """A fallback, mixed-device animation or missing filter invalidates a sweep."""
+    opts = dict(env, BENCH_DEVICE="gpu", BENCH_REQUIRE_GPU="1", NB_DEVICE="gpu")
+    requested = opts.get("NB_DENOISER", "optix").lower()
+    expected = "none" if opts.get("DENOISE") == "0" else {
+        "oidn": "oidn-cuda", "quality": "oidn-cuda", "oidn-cuda": "oidn-cuda",
+    }.get(requested, requested)
+    rows = jsonl(sh(cmd, opts))
+    spps = [int(v) for v in str(cmd[5]).split(",")]
+    if [row.get("spp") for row in rows] != spps:
+        raise RuntimeError(f"Missing or unexpected sample counts for {cmd[2]}: expected {spps}")
+    for row in rows:
+        if cmd[1] == "still":
+            ok = row.get("device") == "optix"
+        else:
+            ok = (row.get("used_gpu") and row.get("cpu_frames") == 0 and row.get("single_frame_gpu_frames") == 0
+                  and row.get("frames", 0) > 0 and row.get("optix_frames") == row["frames"])
+        if not ok or row.get("denoiser") != expected:
+            raise RuntimeError(f"Expected OptiX tracing with {expected} for all frames, got {row}")
+    return rows
+
+
 def cycles(blend, args):
     # A script error exits non-zero (Blender's default is 0), and no result row is an error too: both raise with
     # Blender's last lines, so a caller's retry runs it again.
+    optix = args.get("device", "OPTIX") == "OPTIX"
+    if optix:
+        args = dict(args, single_gpu=True)
+        args.setdefault("dither", 0)
     txt = sh([BLENDER, "-b", "--python-exit-code", "1", blend, "--python", CYC, "--", json.dumps(args)])
     rows = jsonl(txt, "CYCLESJSON ")
     if not rows:
         raise RuntimeError("no CYCLESJSON from Blender: " + "\n".join(txt.splitlines()[-8:]))
+    if optix and any(r.get("device") != "OPTIX" or len(r.get("gpus", [])) != 1 for r in rows):
+        raise RuntimeError(f"Expected exactly one OptiX device for {blend}")
     return rows
 
 
@@ -174,7 +202,7 @@ def main():
     ap.add_argument("--anim-cyc-spp", default="16,32,64,128")
     ap.add_argument("--every", type=int, default=10)
     ap.add_argument("--anim-temporal", default="1,0", help="NeoBlender animation runs with / without temporal filter")
-    ap.add_argument("--nb-denoisers", default="oidn,optix", help="HB_DENOISER values for the NeoBlender sweeps")
+    ap.add_argument("--nb-denoisers", default="oidn,optix", help="NB_DENOISER values for the NeoBlender sweeps")
     ap.add_argument("--nb-adapt", default="0.01,0.02,0.05", help="NB_ADAPTIVE noise thresholds (stage nb_adapt)")
     ap.add_argument("--nb-adapt-spp", default="96,128,192,256,512")
     ap.add_argument("--nb-adapt-denoisers", default="optix")
@@ -182,7 +210,7 @@ def main():
     ap.add_argument("--cyc-adapt-spp", default="128,256,512,1024")
     ap.add_argument("--tiers", default="4,16,128", help="NeoBlender fixed sample counts defining the quality tiers")
     a = ap.parse_args()
-    out = Path(a.out)
+    out = Path(a.out).resolve()
     stages = set(a.stages.split(","))
     scenes = a.scenes.split(",")
     W, H = a.w, a.h
@@ -195,7 +223,9 @@ def main():
     def save():
         res_path.write_text(json.dumps(res, indent=1))
 
-    env = dict(os.environ)
+    env = dict(os.environ, DENOISE="1", ONLY_EVERY="0", BENCH_PNG_TIMING="1")
+    for key in ("HB_DENOISER", "NB_DENOISER"):
+        env.pop(key, None)
     if "export" in stages:
         for s in scenes:
             sh([HB, "eval", STILLS[s], "--blend", out / "blend" / f"{s}.blend", "-W", W, "-H", H], env)
@@ -212,17 +242,17 @@ def main():
         # NeoBlender's own converged image (no denoiser): the reference for "error against its own answer".
         (out / "nbref").mkdir(exist_ok=True)
         for s in scenes:
-            txt = sh([GB, "still", STILLS[s], W, H, a.ref_spp, 1, out / "nbref"], dict(env, DENOISE="0"))
-            res.setdefault(s, {})["nbref"] = jsonl(txt)[0]
+            rows = nvidia([GB, "still", STILLS[s], W, H, a.ref_spp, 1, out / "nbref"], dict(env, DENOISE="0", NB_ADAPTIVE="0"))
+            res.setdefault(s, {})["nbref"] = rows[0]
             print("nbref", s, round(res[s]["nbref"]["first_ms"]), flush=True)
             save()
     if "nb" in stages:
         for den in nb_dens:
             # Fixed sample counts (adaptive sampling off; stage nb_adapt sweeps it).
-            e = dict(env, HB_DENOISER=den, NB_ADAPTIVE="0")
+            e = dict(env, NB_DENOISER=den, NB_ADAPTIVE="0")
             for s in scenes:
-                txt = sh([GB, "still", STILLS[s], W, H, a.nb_spp, a.runs, out / f"nb_{den}"], e)
-                res.setdefault(s, {})[f"nb_{den}"] = jsonl(txt)
+                rows = nvidia([GB, "still", STILLS[s], W, H, a.nb_spp, a.runs, out / f"nb_{den}"], e)
+                res.setdefault(s, {})[f"nb_{den}"] = rows
                 print(f"nb_{den}", s, [round(r["warm_ms"], 1) for r in res[s][f"nb_{den}"]], flush=True)
                 save()
     if "cycles" in stages:
@@ -242,10 +272,10 @@ def main():
             for thr in a.nb_adapt.split(","):
                 key = f"nb_{den}_a{thr}"
                 (out / key).mkdir(exist_ok=True)
-                e = dict(env, HB_DENOISER=den, NB_ADAPTIVE=thr, HB_DEBUG="1")
+                e = dict(env, NB_DENOISER=den, NB_ADAPTIVE=thr, HB_DEBUG="1")
                 for s in scenes:
-                    txt = sh([GB, "still", STILLS[s], W, H, a.nb_adapt_spp, a.runs, out / key], e)
-                    res.setdefault(s, {})[key] = jsonl(txt)
+                    rows = nvidia([GB, "still", STILLS[s], W, H, a.nb_adapt_spp, a.runs, out / key], e)
+                    res.setdefault(s, {})[key] = rows
                     print(key, s, [round(r["warm_ms"], 1) for r in res[s][key]], flush=True)
                     save()
     if "cyc_adapt" in stages:
@@ -276,18 +306,18 @@ def main():
                 save()
             if "nbref" not in rec:
                 # NeoBlender's own converged frames (no denoiser, no temporal filter) for the own-reference view.
-                txt = sh([GB, "anim", STILLS[s], W, H, a.anim_ref_spp, ad / "nbref", a.every],
+                rows = nvidia([GB, "anim", STILLS[s], W, H, a.anim_ref_spp, ad / "nbref", a.every],
                          dict(env, DENOISE="0", TEMPORAL="0", ONLY_EVERY="1"))
-                rec["nbref"] = jsonl(txt)[0]
+                rec["nbref"] = rows[0]
                 save()
             for spp in [int(x) for x in a.anim_nb_spp.split(",") if x]:
                 for den in nb_dens:
                     for temporal in a.anim_temporal.split(","):
                         key = f"nb_{den}_{spp}" + ("" if temporal == "1" else "_notemporal")
                         d = ad / key
-                        txt = sh([GB, "anim", STILLS[s], W, H, spp, d, a.every],
-                                 dict(env, HB_DENOISER=den, TEMPORAL=temporal))
-                        rec[key] = jsonl(txt)[0]
+                        rows = nvidia([GB, "anim", STILLS[s], W, H, spp, d, a.every],
+                                 dict(env, NB_DENOISER=den, TEMPORAL=temporal))
+                        rec[key] = rows[0]
                         rec[key]["temporal"] = temporal == "1"
                         print("anim nb", key, s, rec[key]["total_ms"], flush=True)
                         save()

@@ -10,7 +10,8 @@ Cycles runs in one persistent process with persistent data on (BVH and kernels k
 numbers are Cycles' best case for repeated renders. Each render is timed around
 bpy.ops.render.render(write_still=True) (scene sync, BVH, path tracing, denoising, view transform, file write) minus
 the time of writing the same uncompressed PNG again. In background mode render() without write_still does not
-re-render after the first call, so it must not be used for timing. Prints one JSON line per result.
+re-render after the first call, so it must not be used for timing. warm_with_png_ms records the direct wall
+measurement before any subtraction. Prints one JSON line per result.
 """
 
 import os
@@ -27,10 +28,14 @@ prefs = bpy.context.preferences.addons["cycles"].preferences
 prefs.compute_device_type = args.get("device", "OPTIX")
 prefs.get_devices()
 gpus = [d for d in prefs.devices if d.type == prefs.compute_device_type]
+if not gpus:
+    raise RuntimeError(f"No {prefs.compute_device_type} GPU available for the Cycles GPU benchmark")
+if args.get("single_gpu") and len(gpus) != 1:
+    raise RuntimeError(f"Expected one visible GPU, got {[d.name for d in gpus]}")
 for d in prefs.devices:
     d.use = d.type == prefs.compute_device_type
 scene.render.engine = "CYCLES"
-scene.cycles.device = "GPU" if gpus else "CPU"
+scene.cycles.device = "GPU"
 scene.render.resolution_x = args["w"]
 scene.render.resolution_y = args["h"]
 scene.render.resolution_percentage = 100
@@ -52,7 +57,10 @@ if "threshold" in args:
     # Noise threshold (Blender default 0.01) with the automatic minimum sample count.
     scene.cycles.adaptive_threshold = float(args["threshold"])
     scene.cycles.adaptive_min_samples = 0
-info = {"device": prefs.compute_device_type, "gpus": [d.name for d in gpus], "blender": bpy.app.version_string}
+info = dict(device=prefs.compute_device_type, gpus=[d.name for d in gpus], blender=bpy.app.version_string,
+            threshold=scene.cycles.adaptive_threshold, adaptive_min=scene.cycles.adaptive_min_samples,
+            dither=scene.render.dither_intensity, persistent=scene.render.use_persistent_data,
+            denoise_gpu=den != "NONE" and getattr(scene.cycles, "denoising_use_gpu", None))
 
 
 
@@ -72,7 +80,7 @@ def render(path=None):
     bpy.data.images["Render Result"].save_render(path + ".w.png")
     write_ms = (time.perf_counter() - t) * 1e3
     os.remove(path + ".w.png")
-    return max(ms - write_ms, 0.0)
+    return max(ms - write_ms, 0.0), ms
 
 
 out = args["out"]
@@ -82,14 +90,16 @@ if args["mode"] == "still":
     for spp in args["spp"]:
         scene.cycles.samples = spp
         times = []
+        with_png = []
         first = None
         for i in range(max(1, args.get("runs", 3))):
             last = i == max(1, args.get("runs", 3)) - 1
-            ms = render(f"{out}/{stem}_cycles_{spp}spp.png" if last else None)
+            ms, gross = render(f"{out}/{stem}_cycles_{spp}spp.png" if last else None)
             if i == 0:
                 first = ms
             else:
                 times.append(ms)
+                with_png.append(gross)
         if audit and args.get("capture_linear"):
             # Keep the final timed draw. Save a float copy outside both timers.
             import numpy as np
@@ -126,11 +136,13 @@ if args["mode"] == "still":
         print("CYCLESJSON " + json.dumps(dict(info, mode="still", scene=stem, w=args["w"], h=args["h"], spp=spp,
                                               denoiser=den, adaptive=scene.cycles.use_adaptive_sampling,
                                               first_ms=first, warm_ms=warm,
+                                              warm_with_png_ms=sorted(with_png)[len(with_png) // 2] if with_png else None,
                                               png=f"{out}/{stem}_cycles_{spp}spp.png")), flush=True)
 else:
     scene.cycles.samples = args["spp"]
     every = args.get("every", 10)
     per = []
+    gross = []
     frames = list(range(scene.frame_start, scene.frame_end + 1))
     if args.get("only_every"):  # references: render just the frames that are compared
         frames = [f for f in frames if (f - scene.frame_start) % every == 0]
@@ -138,11 +150,14 @@ else:
     for k, f in enumerate(frames):
         scene.frame_set(f)
         path = f"{out}/{stem}_cycles_f{f:03d}.png" if (f - scene.frame_start) % every == 0 else None
-        per.append(render(path))
+        ms, with_png = render(path)
+        per.append(ms)
+        gross.append(with_png)
     total = (time.perf_counter() - t0) * 1e3
     s = sorted(per)
     print("CYCLESJSON " + json.dumps(dict(info, mode="anim", scene=stem, w=args["w"], h=args["h"], spp=args["spp"],
                                           denoiser=den, frames=len(frames), frame_start=scene.frame_start,
                                           frame_end=scene.frame_end, total_render_ms=sum(per),
                                           total_wall_ms=total, per_frame_median_ms=s[len(s) // 2],
+                                          per_frame_with_png_ms=sorted(gross)[len(gross) // 2],
                                           per_frame_first_ms=per[0])), flush=True)

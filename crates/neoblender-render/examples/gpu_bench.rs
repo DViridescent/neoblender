@@ -9,6 +9,8 @@
 //          acceleration-structure refits, temporal stability), writes every `every`-th frame as PNG and prints JSON.
 //
 // Env: DENOISE=0 disables the denoiser; BENCH_DEVICE=cpu|gpu (default gpu); SEED (default 42);
+// BENCH_REQUIRE_GPU=1 requires GPU stills and an uninterrupted resident animation session.
+// BENCH_PNG_TIMING=1 also measures each still through PNG output.
 // HB_DEVICE / HB_DENOISER / HB_DEBUG / NB_ADAPTIVE as for the CLI.
 use std::path::Path;
 use std::time::Instant;
@@ -38,6 +40,11 @@ fn main() {
         .ok()
         .and_then(|d| neoblender_render::RenderDevice::parse(&d))
         .unwrap_or(neoblender_render::RenderDevice::Gpu);
+    let require_gpu = std::env::var("BENCH_REQUIRE_GPU").as_deref() == Ok("1");
+    if require_gpu && device != neoblender_render::RenderDevice::Gpu {
+        eprintln!("BENCH_REQUIRE_GPU=1 requires BENCH_DEVICE=gpu");
+        std::process::exit(1);
+    }
     let seed: u64 = std::env::var("SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(42);
     let stem = Path::new(path).file_stem().unwrap().to_string_lossy().to_string();
     let t_eval = Instant::now();
@@ -73,7 +80,10 @@ fn main() {
             };
             assert!(frame.is_finite(), "BENCH_FRAME must be finite");
             let ev = neoblender_kernel::evaluate_frame(scene, frame);
+            let time_png = std::env::var("BENCH_PNG_TIMING").as_deref() == Ok("1");
             for spp in spps {
+                let png = out.join(format!("{stem}_{spp}spp.png"));
+                let mut png_times = Vec::new();
                 let opts = neoblender_render::PathTraceOptions {
                     width: w,
                     height: h,
@@ -103,7 +113,7 @@ fn main() {
                     }
                     let t = Instant::now();
                     let (im, st) = if device == neoblender_render::RenderDevice::Gpu
-                        && (std::env::var("BENCH_REQUIRE_GPU").as_deref() == Ok("1")
+                        && (require_gpu
                             || (cfg!(target_os = "macos") && spp >= 1024 && neoblender_render::renderer_core_enabled()))
                     {
                         neoblender_render::render_pathtrace_gpu_only(scene, &ev, &opts).unwrap_or_else(|e| {
@@ -114,6 +124,12 @@ fn main() {
                         neoblender_render::render_pathtrace_with_stats(scene, &ev, &opts)
                     };
                     let ms = t.elapsed().as_secs_f64() * 1e3;
+                    if time_png {
+                        im.save_png(&png).unwrap();
+                        if i != 0 {
+                            png_times.push(t.elapsed().as_secs_f64() * 1e3);
+                        }
+                    }
                     if i == 0 {
                         first = ms;
                         first_trace = st.trace_ms;
@@ -138,14 +154,16 @@ fn main() {
                     );
                 }
                 let st = stats.unwrap();
-                let png = out.join(format!("{stem}_{spp}spp.png"));
-                img.unwrap().save_png(&png).unwrap();
+                if !time_png {
+                    img.unwrap().save_png(&png).unwrap();
+                }
                 println!(
                     "{}",
                     serde_json::json!({
                         "mode": "still", "scene": stem, "frame": frame, "glass_samples": opts.glass_samples, "w": w, "h": h, "spp": spp, "denoise": denoise,
                         "device": st.device, "denoiser": st.denoiser, "first_ms": first,
                         "first_trace_ms": first_trace, "first_denoise_ms": first_den,
+                        "warm_with_png_ms": (!png_times.is_empty()).then(|| median(png_times)),
                         "warm_ms": median(times), "trace_ms": median(trace), "denoise_ms": median(den),
                         "eval_ms": eval_ms, "png": png.to_string_lossy(),
                     })
@@ -160,6 +178,7 @@ fn main() {
             let (s, e) = (scene.timeline.start_frame, scene.timeline.end_frame);
             // ONLY_EVERY=1: render just the frames that are written (references).
             let only = std::env::var("ONLY_EVERY").map(|v| v == "1").unwrap_or(false);
+            assert!(every > 0, "frame interval must be positive");
             let nums: Vec<u32> = (s..=e).filter(|f| !only || (f - s) as usize % every == 0).collect();
             let frames: Vec<_> = nums
                 .iter()
@@ -169,12 +188,20 @@ fn main() {
             let t0 = Instant::now();
             let mut r = neoblender_render::AnimSequenceRenderer::new(scene, &frames[0], w, h, spp, denoise, temporal);
             let setup_ms = t0.elapsed().as_secs_f64() * 1e3;
+            if require_gpu && !r.stats.used_gpu {
+                eprintln!("GPU animation session unavailable");
+                std::process::exit(1);
+            }
             let mut per = Vec::new();
             let mut imgs = Vec::new();
             let t1 = Instant::now();
             for (i, fr) in frames.iter().enumerate() {
                 let t = Instant::now();
                 let img = r.render_frame(scene, fr, None, &[], i);
+                if require_gpu && (r.stats.cpu_frames != 0 || r.stats.single_frame_gpu_frames != 0) {
+                    eprintln!("Lost resident GPU animation session at frame {}", nums[i]);
+                    std::process::exit(1);
+                }
                 per.push(t.elapsed().as_secs_f64() * 1e3);
                 if (nums[i] - s) as usize % every == 0 {
                     imgs.push((nums[i], img));
@@ -190,6 +217,8 @@ fn main() {
                 serde_json::json!({
                     "mode": "anim", "scene": stem, "w": w, "h": h, "spp": spp, "denoise": denoise,
                     "frames": frames.len(), "used_gpu": st.used_gpu, "setup_ms": setup_ms,
+                    "cpu_frames": st.cpu_frames, "single_frame_gpu_frames": st.single_frame_gpu_frames,
+                    "optix_frames": st.optix_frames, "denoiser": st.denoiser,
                     "total_ms": total_ms, "per_frame_median_ms": median(per.clone()),
                     "per_frame_first_ms": per.first().copied().unwrap_or(0.0),
                     "refits": st.refits, "builds": st.builds, "refit_gpu_ms": st.refit_gpu_ms,
