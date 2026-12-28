@@ -123,8 +123,8 @@ fn update(renderer: &mut AnimSequenceRenderer, scene: &Scene, frame: &EvaluatedF
     let gpu = renderer.gpu.as_mut().ok_or("temporal requires Metal")?;
     let t = Instant::now();
     let inc = &mut renderer.inc;
-    let upd = inc.update_frame(scene, frame);
-    gpu.update_dirty(&inc.tris, &inc.obj_inv, &upd.dirty_ranges)?;
+    let upd = inc.update_for_refit(scene, frame)?;
+    gpu.update_dirty(scene, &inc.tris, &inc.obj_inv, &upd.dirty_ranges)?;
     renderer.stats.update_ms += t.elapsed().as_secs_f64() * 1000.;
     renderer.stats.total_moved_tris += upd.moved_tris;
     Ok(())
@@ -279,7 +279,8 @@ fn key(
             0.,
             "metal",
             transmission,
-        );
+            Err,
+        )?;
         renderer.stats.denoiser = st.denoiser;
         renderer.stats.filter_host_ms += st.denoise_ms;
         hdr

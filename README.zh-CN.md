@@ -191,6 +191,10 @@ Cycles 读取预先转换好的 `.blend`，NeoBlender 直接读取 `.nb`。转�
 
 教室场景由 Christophe Seux 创作（[CC0](https://creativecommons.org/publicdomain/zero/1.0/)）。在 M4 Pro 上用 Chrome 本地实测 [`2b8c5b9b`](https://github.com/realDerekNee/neoblender/commit/2b8c5b9b)，每个包测一次，最终渲染走 WebGPU。Classroom、Monster 和 OGIVE 从挂载查看器到显示首帧用时 **110–170 毫秒**，不计转换、浏览器启动、传输和解包。[三景读数和导出计时](docs/benchmarks/2026-12-27/delivery.json)
 
+### Metal 静帧画质
+
+Phone、Classroom 和 Junk Shop 在 Apple M6 上完整出图并通过画质检查。[查看误差、采样上限和场景署名](docs/metal-stills.zh-CN.md)。这组独立测试只比较画质。
+
 ### GPU 历史测试
 
 [查看 Spring 分屏、十景数据和画质门槛](docs/images/readme/README.zh-CN.md)。2026 年 12 月 21 日的旧版 Metal 测试中，十景有五景通过画质检查且更快，另有三景未过画质门槛、两景未完成。**各景的采样和降噪设置不同。**

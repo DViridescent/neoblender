@@ -191,6 +191,10 @@ Each row is the median of three pairs. The first two sum sampled CLI and encoder
 
 Classroom by Christophe Seux ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). One local Chrome run per package at [`2b8c5b9b`](https://github.com/realDerekNee/neoblender/commit/2b8c5b9b), M4 Pro, WebGPU for the final render. From viewer mount, first frames took **110–170 ms** across Classroom, Monster and OGIVE. Conversion, browser startup, transfer and unpacking are separate. [All three viewer runs and export timings](docs/benchmarks/2026-12-27/delivery.json)
 
+### Metal still image quality
+
+Phone, Classroom and Junk Shop completed and passed the image checks on an Apple M6. [See the image errors, sample limits and scene credits](docs/metal-stills.md). This separate test measured image quality only.
+
 ### Earlier GPU tests
 
 [Open the Spring split, all ten outcomes and image thresholds](docs/images/readme/README.md). On December 21, 2026, an older Metal build ran faster and passed the image checks on five scenes. Three missed a quality threshold and two did not finish. **Sampling and denoising settings varied by scene.**
