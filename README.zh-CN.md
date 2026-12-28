@@ -183,7 +183,7 @@ neoblender bpy --batch models docs/benchmarks/2026-12-27/inputs/*.py --json
 
 每行取三组对测的中位数。前两项同时采样命令行和编码进程，估算合计峰值。低分辨率组用于观察导出开销，使用场景快照，另带一张预览图，用 `wait4` 测峰值。9.2 倍只适用于这一项。
 
-**WebAssembly 预览**在六帧 800 × 600 图上，12 采样的 guided 亮度误差降低 **4.2%–7.9%**。Node 单线程三景的中位耗时缩短 **9.8%–14.0%**，gzip 压缩后模块多 68.6 KiB。Chrome 的 12 组对测有 3 组变慢。[查看浏览器和 Node 的各景结果](docs/benchmarks/2026-12-28/README.zh-CN.md#webassembly-预览)
+**[WebAssembly 预览原图对比](https://klhbmgm4iwa3eixy-pg.agentspace.page/#zh/zephyr/0/guided/3/0)**。六帧 800 × 600 图在 12 采样下的 guided 亮度误差降低 **4.2%–7.9%**。新旧版本每次采样交换运行顺序，三景的预览中位耗时在 Chrome 缩短 **12.5%–18.3%**，在 Node 缩短 **9.8%–14.0%**。按整帧轮换时，Chrome 的 12 组中有 3 组变慢。压缩后的完整版模块增加 68.6 KiB。[两种测法与逐次记录](docs/benchmarks/2026-12-28/README.zh-CN.md#webassembly-预览)
 
 **让看图的人也能转动镜头。** [网页导出工具](interop/web/README.md)把 Blender 场景转换成浏览器查看器能加载的资源。先用烘焙好的照明显示首帧，转动镜头后再用路径追踪出图。
 

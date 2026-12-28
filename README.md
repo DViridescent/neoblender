@@ -183,7 +183,7 @@ Export an MP4, GLB and USDA in [one invocation](interop/three/README.md#multiple
 
 Each row is the median of three pairs. The first two sum sampled CLI and encoder memory. The small test isolates export overhead. It uses scene snapshots, adds a preview and measures peak RSS via `wait4`. Its 9.2× result applies only to that workload.
 
-**WebAssembly previews** reduced guided luma error **4.2–7.9%** across six 800 × 600 frames at 12 spp. Median time in single-threaded Node fell **9.8–14.0%** across three scenes. The gzipped module grew by 68.6 KiB. In Chrome, 3 of 12 pairs were slower. [See browser and Node results by scene](docs/benchmarks/2026-12-28/README.md#webassembly-previews)
+**[Compare WebAssembly previews](https://klhbmgm4iwa3eixy-pg.agentspace.page/#en/zephyr/0/guided/3/0)** at 12 spp. Guided luma error fell **4.2–7.9%** across six 800 × 600 frames. Alternating builds at every sample, median preview time fell **12.5–18.3% in Chrome** and **9.8–14.0% in Node** across three scenes. When alternating whole frames, 3 of 12 Chrome pairs were slower. The gzipped full module grew by 68.6 KiB. [Both schedules and run logs](docs/benchmarks/2026-12-28/README.md#webassembly-previews)
 
 **Let a reviewer move the camera.** The [web exporter](interop/web/README.md) prepares a Blender scene for a browser viewer. The first view uses baked lighting. After orbiting the camera, the viewer can trace a new image.
 

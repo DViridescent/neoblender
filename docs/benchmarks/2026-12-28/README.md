@@ -144,6 +144,8 @@ Fast keeps the new panel sampling and reduces full-frame error by 9.6–10.9% ag
 
 ### WebAssembly previews
 
+**[Inspect all six raw, guided and reference frames](https://klhbmgm4iwa3eixy-pg.agentspace.page/#en/zephyr/0/guided/3/0)**. Select “Show measurement windows” to locate the scored pixels.
+
 One worker on the same M4 Pro rendered 800 × 600, AgX table `cube-57-ff0deee5`, seed 120 and five bounces. Each preview accumulated four samples then eight more. The raw and guided images share the same paths. We compared two frames per scene with previous CPU references at 512 and 256 spp, respectively. The guided filter is unchanged. The new panel sampler runs on the CPU in WebAssembly. This test excludes WebGPU.
 
 | Frame | Raw error, old → new | Guided error, old → new |
@@ -161,13 +163,15 @@ One worker on the same M4 Pro rendered 800 × 600, AgX table `cube-57-ff0deee5`,
 
 The [first timing pass](wasm-time.csv) showed a 0.9–3.2% slowdown from `a9b60493` to `7df3726b` with the new sampler. We then changed the renderer alone from optimization level `s` to `3` in the full `wasm-release` build. The table compares `a9b60493` with [`94600a76`](https://github.com/realDerekNee/neoblender/commit/94600a76f900a17b3625ea1de02ebd63072444c1). Each value is the median of four warm runs. Times include tracing, one final guided pass and RGBA output. They exclude loading, scene evaluation, preview setup, hashing and painting.
 
-| Scene | [Node 24.3.0](wasm-paired.csv) · seconds | Node reduction | [Chrome 159, one worker](wasm-chrome.csv) · seconds |
+| Scene | [Node per sample](wasm-paired.csv) · s | [Chrome per sample](wasm-chrome-paired.csv) · s | [Chrome per frame](wasm-chrome.csv) · s |
 | :-- | --: | --: | --: |
-| Amber F20 | 18.80 → 16.57 | 11.9% | 18.17 → 14.82 |
-| Zephyr F20 | 13.82 → 12.47 | 9.8% | 12.54 → 12.30 |
-| Relay F30 | 12.44 → 10.70 | 14.0% | 14.22 → 10.36 |
+| Amber F20 | 18.80 → 16.57 | 16.46 → 14.39 | 18.17 → 14.82 |
+| Zephyr F20 | 13.82 → 12.47 | 12.79 → 11.19 | 12.54 → 12.30 |
+| Relay F30 | 12.44 → 10.70 | 11.52 → 9.41 | 14.22 → 10.36 |
 
-Node reversed the order of the builds at every sample. All 12 pairs were faster. Chrome alternated whole previews using four samples then eight more. Other jobs were active. The new Amber took 13.95–25.43 seconds and lost one pair. Zephyr lost two. The scheduling differs and browser times varied too much to infer a general browser speedup. All 48 raw and guided hashes per run set matched their build’s quality checks. Changing only the compiler setting also preserved all 184,320 pixels across six scenes.
+**Per sample.** Node 24.3.0 and a single worker in Chrome 159 reversed the build order after each sample. All 12 pairs in each environment were faster. Median time fell 9.8–14.0% in Node and 12.5–18.3% in Chrome.
+
+**Per frame.** The first Chrome run alternated complete previews using four samples then eight more. Other jobs were active. The new Amber took 13.95–25.43 seconds and lost one pair. Zephyr lost two. Scheduling and system load differed, so the results stay separate. These timings cannot predict performance on other devices or pages. All 48 raw and guided hashes in each of the three run sets matched their build’s quality checks. Changing only the compiler setting also preserved all 184,320 pixels across six scenes.
 
 Built with Rust 1.96.0, wasm-bindgen 0.2.130 and Binaryen 134 (`wasm-opt -Oz`). The full .wasm grew from 3,389,336 to 3,614,131 bytes. Compressed with `gzip -n -9`, it grew from 1,308,005 to 1,378,206 bytes, an extra 68.6 KiB (5.37%) for the module alone. Use `PROFILE=wasm-min` when size matters most. After [isolating the compact profile](https://github.com/realDerekNee/neoblender/commit/33d81274f4a6645ef178e171e1c026818704453b), `wasm-min` matched `7df3726b` byte for byte with this toolchain and compressed to 1,165,724 bytes.
 
@@ -217,7 +221,7 @@ NB_VIDEO_RGB=1 neoblender eval examples/optics/zephyr-motion.nb --device cpu \
 ffmpeg -v error -i "$out/zephyr.mp4" -pix_fmt rgb24 -f rawvideo pipe:1 | shasum -a 256
 ```
 
-The [motion viewer](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en) links each PNG. Save the 72 originals with their original names in one directory and add `--motion-dir /path/to/frames` to the verification command to recompute both motion metrics.
+The [motion viewer](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en) links each PNG. Extract the four ZIPs at the bottom of the viewer into the same directory, keeping all 72 files under `frames/`. Add `--motion-dir /path/to/frames` to the verification command to recompute both motion metrics.
 
 Build once in each checkout. The [preview runner](../../../bench/wasm_preview_ab.mjs) takes two built npm directories. Use `--identical` when checking the compiler settings alone to verify both raw and guided bytes. For the full comparison against `a9b60493`, omit that flag to check only repeatability within each version. Use `--quick` for a smoke test at 192 × 144.
 
@@ -226,3 +230,5 @@ npm/scripts/build-wasm.sh
 NB_AGX_LUT=/path/to/AgX_Base_sRGB.cube \
   node bench/wasm_preview_ab.mjs /path/to/7df3726b/npm ./npm --identical > "$out/preview.csv"
 ```
+
+The [Web viewer](https://klhbmgm4iwa3eixy-pg.agentspace.page/#en/zephyr/0/guided/3/0) links 24 raw and guided outputs plus six references. Extract the three ZIPs at the bottom of that viewer into a separate location. Keep the 30 files together under `frames/`. Add `--web-dir /path/to/frames` to the verification command to check RGBA bytes, reference hashes, luma and local errors for each frame.

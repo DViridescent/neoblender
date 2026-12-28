@@ -155,6 +155,9 @@ main{padding-inline:11px}.tool button{padding-inline:7px}.actions{gap:6px}
 }
 @media(max-width:355px){.tabs button img{display:none}.tabs button{padding:7px}.stat b{font-size:16px}.actions button{font-size:12px}}
 @media(max-width:380px){header{gap:4px}.brand{font-size:17px;gap:5px}.brand svg{width:25px}header .motion{font-size:12px}.buttons{gap:6px}#language{padding:7px;font-size:12px}}
+header #web{display:inline-block;white-space:nowrap}
+@media(max-width:670px){header #web{margin-right:0;font-size:13px}}
+@media(max-width:465px){header #web{display:none}}
 </style>
 </head>
 <body>
@@ -169,6 +172,7 @@ main{padding-inline:11px}.tool button{padding-inline:7px}.actions{gap:6px}
     NeoBlender <small data-en="CPU Comparison" data-zh="CPU 实测对比"></small>
   </div>
   <div class="buttons">
+    <a id="web" href="https://klhbmgm4iwa3eixy-pg.agentspace.page/#zh/zephyr/0/guided/3/0" data-zh="Web ↗" data-en="Web ↗">Web ↗</a>
     <a class="motion" href="https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/shutter/1/3/0" id="motion" data-en="Motion ↗" data-zh="动画对比 ↗"></a>
     <a href="https://github.com/realDerekNee/neoblender" target="_blank" rel="noopener">GitHub ↗</a>
     <button id="language">简体中文</button>
@@ -266,6 +270,7 @@ main{padding-inline:11px}.tool button{padding-inline:7px}.actions{gap:6px}
     <p data-en="Separate references show convergence. One common reference also counts differences in shading, scene conversion and color. NeoBlender’s references use an adaptive cap of 512. Cycles used 512 fixed samples." data-zh="各自参考图反映收敛程度。共用一张参考图还会计入材质、转换和色彩差异。NeoBlender 参考图为自适应上限 512，Cycles 固定 512。"></p>
   </div>
   <div class="buttons">
+    <a id="webFull" href="https://klhbmgm4iwa3eixy-pg.agentspace.page/#zh/zephyr/0/guided/3/0" data-zh="Web 原始图与降噪对比 ↗" data-en="Raw and guided Web previews ↗"></a>
     <a href="metrics.csv" download data-en="Timings CSV ↓" data-zh="逐次计时 CSV ↓"></a>
     <a href="results.json" download data-en="Results JSON ↓" data-zh="完整数据 JSON ↓"></a>
     <a href="validation.csv" download data-en="17 more frames ↓" data-zh="另 17 张验证数据 ↓"></a>
@@ -506,6 +511,7 @@ function language(){
   document.documentElement.lang=lang==="zh"?"zh-CN":"en";
   document.title=t("NeoBlender / Blender Cycles · CPU comparison","NeoBlender 与 Blender Cycles · CPU 实测对比");
   $("language").textContent=t("简体中文","English");
+  $("web").href=$("webFull").href="https://klhbmgm4iwa3eixy-pg.agentspace.page/#"+lang+"/"+scene+"/0/guided/3/0";
   $("motion").href="https://gcwsqb756rqq2x2t-pg.agentspace.page/#"+lang+"/shutter/1/3/0";
   $("method").href="https://github.com/realDerekNee/neoblender/blob/main/docs/benchmarks/2026-12-28/README"+t("",".zh-CN")+".md";
   for (const e of document.querySelectorAll("[data-en]")) e.textContent=e.dataset[lang];

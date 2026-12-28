@@ -144,6 +144,8 @@
 
 ### WebAssembly 预览
 
+**[查看六帧的原始采样、降噪输出和高采样参考](https://klhbmgm4iwa3eixy-pg.agentspace.page/#zh/zephyr/0/guided/3/0)**。点「显示测量框」可以核对统计范围。
+
 同一台 M4 Pro，单个工作线程。800 × 600，AgX 表 `cube-57-ff0deee5`、种子 120、5 次反弹，先累积 4 再加 8 采样。每帧只追踪一次，分别读取原始和 guided 画面。三景各取两帧，第一帧和后续帧分别对照旧版 CPU 512 与 256 参考。Web 预览沿用原有的降噪算法，改进来自矩形灯采样。此处没有使用 WebGPU。
 
 | 画面 | 原始误差 · 旧 → 新 | guided 误差 · 旧 → 新 |
@@ -161,13 +163,15 @@
 
 [第一轮计时](wasm-time.csv)发现，只有采样改进时，`7df3726b` 比 `a9b60493` 多花 0.9%–3.2% 时间。随后在完整的 `wasm-release` 中单独把渲染器的编译优化从 `s` 提到 `3`。下表比较 `a9b60493` 与 [`94600a76`](https://github.com/realDerekNee/neoblender/commit/94600a76f900a17b3625ea1de02ebd63072444c1)。预热后每版每景测四次，取中位数。每次计时包含路径追踪、最后一次 guided 降噪及 RGBA 输出，排除加载、场景解析、预览初始化、哈希和绘制。
 
-| 场景 | [Node 24.3.0](wasm-paired.csv) · 秒 | Node 降幅 | [Chrome 159 单个 Worker](wasm-chrome.csv) · 秒 |
+| 场景 | [Node 逐采样](wasm-paired.csv) · 秒 | [Chrome 逐采样](wasm-chrome-paired.csv) · 秒 | [Chrome 逐帧](wasm-chrome.csv) · 秒 |
 | :-- | --: | --: | --: |
-| Amber F20 | 18.80 → 16.57 | 11.9% | 18.17 → 14.82 |
-| Zephyr F20 | 13.82 → 12.47 | 9.8% | 12.54 → 12.30 |
-| Relay F30 | 12.44 → 10.70 | 14.0% | 14.22 → 10.36 |
+| Amber F20 | 18.80 → 16.57 | 16.46 → 14.39 | 18.17 → 14.82 |
+| Zephyr F20 | 13.82 → 12.47 | 12.79 → 11.19 | 12.54 → 12.30 |
+| Relay F30 | 12.44 → 10.70 | 11.52 → 9.41 | 14.22 → 10.36 |
 
-Node 在每次采样后交换两个版本的执行顺序，12 对都缩短了时间。Chrome 以整帧轮换，每帧分 4 + 8 采样，有其他任务同时运行。新版 Amber 在 13.95–25.43 秒之间，有一对变慢，Zephyr 有两对变慢。两组的调度不同，浏览器实测波动较大，不能据此承诺固定加速。每组 48 个原始和 guided 像素摘要都与各自版本的画质测试吻合。单独切换编译设置，六景共 184,320 像素也完全一致。
+**逐采样。** Node 24.3.0 和 Chrome 159 单个 Worker 在每次采样后交换两个版本的执行顺序，每个环境的 12 对预览全部变快。三景的中位耗时分别降低 9.8%–14.0% 和 12.5%–18.3%。
+
+**逐帧。** 先做的 Chrome 复测轮换完整预览，每帧分 4 + 8 采样，有其他任务同时运行。新版 Amber 在 13.95–25.43 秒之间，有一对变慢，Zephyr 有两对变慢。两种调度和机器负载不同，读数分开列出。这些测试无法预测其他设备或网页的耗时。三组试验每组 48 个原始和 guided 像素摘要都与各自版本的画质测试吻合。单独切换编译设置，六景共 184,320 像素也完全一致。
 
 使用 Rust 1.96.0、wasm-bindgen 0.2.130 和 Binaryen 134 的 `wasm-opt -Oz`。完整的 .wasm 从 3,389,336 增至 3,614,131 字节，`gzip -n -9` 压缩后从 1,308,005 增至 1,378,206 字节，多 68.6 KiB（5.37%）。只计模块本身。需要小体积时可设 `PROFILE=wasm-min`。 将精简版编译设置[独立出来](https://github.com/realDerekNee/neoblender/commit/33d81274f4a6645ef178e171e1c026818704453b)后，同一工具链下的 `wasm-min` 与 `7df3726b` 逐字节相同，压缩后 1,165,724 字节。
 
@@ -217,7 +221,7 @@ NB_VIDEO_RGB=1 neoblender eval examples/optics/zephyr-motion.nb --device cpu \
 ffmpeg -v error -i "$out/zephyr.mp4" -pix_fmt rgb24 -f rawvideo pipe:1 | shasum -a 256
 ```
 
-可在[动画页](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh)逐帧打开 PNG。将 72 张原图按原名放在同一目录后，在校验命令上加 `--motion-dir /path/to/frames` 可以重新计算两种动画误差。
+可在[动画页](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh)逐帧打开 PNG。下载页底的四个 ZIP，将内容解压到同一位置，保留 `frames/` 目录下的全部 72 张原图。在校验命令上加 `--motion-dir /path/to/frames` 可以重新计算两种动画误差。
 
 在两个检出目录各运行一次构建命令。新的[预览计时脚本](../../../bench/wasm_preview_ab.mjs)接受两个构建好的 npm 目录。只比较编译设置时用 `--identical` 逐字节检查原始和 guided 输出。换成 `a9b60493` 测整轮变化时去掉此选项，保留每版内的重复性检查。用 `--quick` 可缩小到 192 × 144 进行冒烟测试。
 
@@ -226,3 +230,5 @@ npm/scripts/build-wasm.sh
 NB_AGX_LUT=/path/to/AgX_Base_sRGB.cube \
   node bench/wasm_preview_ab.mjs /path/to/7df3726b/npm ./npm --identical > "$out/preview.csv"
 ```
+
+[Web 对比页](https://klhbmgm4iwa3eixy-pg.agentspace.page/#zh/zephyr/0/guided/3/0)提供两帧 × 三景的 24 张原始和降噪输出，以及 6 张参考图。下载页面底部的三个 ZIP，在另一个位置解压到同一 `frames/` 目录中。加上 `--web-dir /path/to/frames` 可以复核 RGBA、参考图摘要及每帧的亮度和局部误差。

@@ -135,6 +135,46 @@ def pixels(scene, info, records):
                 near(float(100 * np.mean(high[y:end_y, x:end_x] > 10)), details[region])
 
 
+def verify_web_pixels(folder, preview, report):
+    """The Web viewer links lossless captures and original CPU references."""
+    import numpy as np
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter
+
+    def luma(rgba):
+        rgb = rgba.astype(np.float32)
+        return 0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2]
+
+    def read(path):
+        with Image.open(path) as image:
+            check(image.size == (800, 600), path)
+            return np.asarray(image.convert("RGBA"))
+
+    refs = {}
+    for r in preview:
+        scene = r["scene"]
+        prefix = f"{scene}-{r['frame']}"
+        if prefix not in refs:
+            ref = folder / f"{prefix}-ref.png"
+            check(hashlib.sha256(ref.read_bytes()).hexdigest() == r["ref_sha"], ref)
+            refs[prefix] = luma(read(ref))
+        path = folder / f"{prefix}-{r['version']}-{r['mode']}.png"
+        rgba = read(path)
+        check(hashlib.sha256(rgba.tobytes()).hexdigest() == r["rgba_sha"], path)
+        delta = luma(rgba) - refs[prefix]
+        high = np.abs(delta - gaussian_filter(delta, 1, mode="reflect", truncate=3))
+        values = {
+            "luma": np.mean(delta * delta, dtype=np.float64) ** 0.5,
+            "hf": np.mean(high * high, dtype=np.float64) ** 0.5,
+            "abs_error_p95": np.percentile(np.abs(delta), 95),
+        }
+        windows = report["frames"][scene]["regions"].values()
+        for index, (x, y, right, bottom) in enumerate(windows, 1):
+            values[f"local_{index}"] = 100 * np.mean(high[y:bottom, x:right] > 10)
+        for field, value in values.items():
+            check(abs(float(value) - float(r[field])) < 1e-4, (path, field, value))
+
+
 def check_preview_runs(log, trials, preview):
     check(len(trials) == 24, log)
     labels = {"a9b60493": "before", "7df3726b": "after"} if log == "wasm-time.csv" else {
@@ -142,6 +182,9 @@ def check_preview_runs(log, trials, preview):
     }
     for scene in SCENES:
         frame = "30" if scene == "relay" else "20"
+        for repeat in range(4):
+            pair = [r for r in trials if r["scene"] == scene and int(r["round"]) == repeat]
+            check(sorted(int(r["place"]) for r in pair) == [0, 1], (log, scene, repeat))
         for name, version in labels.items():
             rows = [r for r in trials if r["scene"] == scene and r["version"] == name]
             expected = {r["mode"]: r["rgba_sha"] for r in preview if r["scene"] == scene
@@ -158,7 +201,7 @@ def check_preview_runs(log, trials, preview):
                     check(math.isfinite(ms) and ms > 0, (log, field))
 
 
-def follow_up(report, table, motion_dir):
+def follow_up(report, table, motion_dir, web_dir):
     """Cross-check the additional runs independently of the original timing table."""
     low = table("low-memory.csv")
     films = table("animation.csv")
@@ -204,7 +247,9 @@ def follow_up(report, table, motion_dir):
                 for r in pair:
                     number(r["luma"])
 
-    for log in ("wasm-time.csv", "wasm-chrome.csv", "wasm-paired.csv"):
+    if web_dir:
+        verify_web_pixels(web_dir, preview, report)
+    for log in ("wasm-time.csv", "wasm-chrome.csv", "wasm-chrome-paired.csv", "wasm-paired.csv"):
         check_preview_runs(log, table(log), preview)
 
     check({r["clip"] for r in films} == {"shutter", "dolly", "focus", "temporal"}, "clips")
@@ -251,12 +296,12 @@ def verify_sequence(sequence, folder):
         previous = error
 
 
-def extras(report, records, motion_dir):
+def extras(report, records, motion_dir, web_dir):
     def table(name):
         with (ROOT / name).open(encoding="utf-8", newline="") as src:
             return list(csv.DictReader(src))
 
-    follow_up(report, table, motion_dir)
+    follow_up(report, table, motion_dir, web_dir)
     holdouts = table("validation.csv")
     check(len(holdouts) == 17, "validation frames")
     for row in holdouts:
@@ -297,11 +342,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pixels", action="store_true", help="Also check luminance errors with NumPy, Pillow and SciPy")
     parser.add_argument("--motion-dir", type=Path, help="Recompute the 72-frame comparison from its PNG directory")
+    parser.add_argument("--web-dir", type=Path, help="Verify 24 WebAssembly captures and six reference PNGs")
     args = parser.parse_args()
     report = json.loads((ROOT / "results.json").read_text(encoding="utf-8"))
     records = load_records()
     check(report["timings"] == summarize(records), "timing summary mismatch")
-    extras(report, records, args.motion_dir)
+    extras(report, records, args.motion_dir, args.web_dir)
     for scene in SCENES:
         data = report["frames"][scene]
         expected = {f"{e}-{s}" for e in ("old", "neo", "cycles") for s in (12, 128, 512)}
@@ -322,6 +368,8 @@ def main():
         parts.append("still-image metrics")
     if args.motion_dir:
         parts.append("72 motion PNGs with frame and transition metrics")
+    if args.web_dir:
+        parts.append("30 Web preview PNGs with RGBA and error checks")
     print("Verified " + ", ".join(parts))
 
 
