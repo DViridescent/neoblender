@@ -6,7 +6,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+
+mod batch;
 
 #[derive(Deserialize)]
 struct Description {
@@ -581,7 +583,13 @@ fn build_mesh_inner(geometry: &MeshGeometry, depth: usize, serial_union: bool) -
     }
     Ok(mesh)
 }
-fn native(description: Description) -> Result<(Scene, Vec<String>), String> {
+struct Native {
+    scene: Scene,
+    args: Vec<String>,
+    camera_specs: Option<std::collections::BTreeMap<String, [f64; 3]>>,
+}
+
+fn native(description: Description) -> Result<Native, String> {
     let mut scene = Scene::new();
     scene.environment.preset = EnvPreset::Solid;
     scene.environment.bg_color = description.world_color;
@@ -822,12 +830,29 @@ fn native(description: Description) -> Result<(Scene, Vec<String>), String> {
     for e in description.exports {
         args.extend(e);
     }
-    if include_cameras {
-        args.push("--glb-camera-specs".into());
-        args.push(serde_json::to_string(&camera_specs).map_err(|e| e.to_string())?);
-    }
-    Ok((scene, args))
+    Ok(Native {
+        scene,
+        args,
+        camera_specs: include_cameras.then_some(camera_specs),
+    })
 }
+
+/// Match bpy.ops.export_scene.gltf for both single and batch exports.
+/// An armature without an action is at rest unless baking was requested.
+pub(super) fn glb_scene(scene: &Scene, cameras: bool, bake_ik: bool) -> Result<Scene, String> {
+    let mut mesh = if bake_ik {
+        neoblender_kernel::try_scene_for_glb(scene)?.into_owned()
+    } else {
+        scene.clone()
+    };
+    mesh.lights.clear();
+    if !cameras {
+        mesh.cameras.clear();
+        mesh.animations.retain(|track| !track.channel.is_camera());
+    }
+    Ok(mesh)
+}
+
 #[cfg(test)]
 fn capture(src: &str) -> Result<(Scene, Vec<String>), String> {
     capture_full(src).map(|(scene, args, _)| (scene, args))
@@ -846,24 +871,36 @@ struct CompatResponse {
     description: Option<Description>,
 }
 
-fn run_compat(src: &str, bytecode: &[u8]) -> Result<Vec<u8>, String> {
-    let mut child = Command::new(std::env::var("NEOBLENDER_PYTHON").unwrap_or_else(|_| "python3".into()))
-        // Both embedded forms exceed Linux's per-argument limit. Keep the
-        // bootstrap small and send the two lengths, adapter and script on stdin.
-        .args(["-I", "-S", "-c", COMPAT_BOOTSTRAP])
+fn start_compat(bytecode: &[u8], batch: bool) -> Result<Child, String> {
+    // Both embedded forms exceed Linux's per-argument limit. Keep the
+    // bootstrap small and send the two lengths, adapter and script on stdin.
+    let mut python = Command::new(std::env::var("NEOBLENDER_PYTHON").unwrap_or_else(|_| "python3".into()));
+    python.args(["-I", "-S", "-c", COMPAT_BOOTSTRAP]);
+    if batch {
+        python.arg("--batch");
+    }
+    let mut child = python
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let send = |mut pipe: std::process::ChildStdin| -> std::io::Result<()> {
+    let send = |pipe: &mut std::process::ChildStdin| -> std::io::Result<()> {
         pipe.write_all(&(bytecode.len() as u32).to_le_bytes())?;
         pipe.write_all(&(COMPAT_SOURCE.len() as u32).to_le_bytes())?;
         pipe.write_all(bytecode)?;
-        pipe.write_all(COMPAT_SOURCE.as_bytes())?;
-        pipe.write_all(src.as_bytes())
+        pipe.write_all(COMPAT_SOURCE.as_bytes())
     };
-    let written = send(child.stdin.take().ok_or("python stdin")?);
+    if let Err(e) = send(child.stdin.as_mut().expect("piped stdin")) {
+        let _ = child.wait();
+        return Err(e.to_string());
+    }
+    Ok(child)
+}
+
+fn run_compat(src: &str, bytecode: &[u8]) -> Result<Vec<u8>, String> {
+    let mut child = start_compat(bytecode, false)?;
+    let written = child.stdin.take().expect("piped stdin").write_all(src.as_bytes());
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(format!("compat process: {}", output.status));
@@ -872,22 +909,36 @@ fn run_compat(src: &str, bytecode: &[u8]) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
-fn capture_full(src: &str) -> Result<Captured, String> {
-    let bytes = run_compat(src, COMPAT_BYTECODE)?;
-    let response: CompatResponse = serde_json::from_slice(&bytes).map_err(|e| format!("compat process: {e}"))?;
+fn decode_compat(bytes: &[u8]) -> Result<Description, String> {
+    let response: CompatResponse = serde_json::from_slice(bytes).map_err(|e| format!("compat process: {e}"))?;
     if !response.ok {
         return Err(response.reason.unwrap_or_else(|| "unsupported script".into()));
     }
-    let description = response.description.ok_or("missing compat scene")?;
+    response.description.ok_or_else(|| "missing compat scene".into())
+}
+
+fn capture_full(src: &str) -> Result<Captured, String> {
+    let description = decode_compat(&run_compat(src, COMPAT_BYTECODE)?)?;
     let reasons = [
         description.default_glb_unsupported.clone(),
         description.default_render_unsupported.clone(),
     ];
-    let (scene, args) = native(description)?;
+    let Native {
+        scene,
+        mut args,
+        camera_specs,
+    } = native(description)?;
+    if let Some(specs) = camera_specs {
+        args.push("--glb-camera-specs".into());
+        args.push(serde_json::to_string(&specs).map_err(|e| e.to_string())?);
+    }
     Ok((scene, args, reasons))
 }
 
 pub(crate) fn run(args: &[String]) -> Result<(), String> {
+    if args.first().is_some_and(|s| s == "--batch") {
+        return batch::run(&args[1..]);
+    }
     let script=args.first().ok_or("usage: neoblender bpy script.py [--native-only|--blender-only] [--ir scene.json] [--out scene.glb] [--pathtrace out.png]")?;
     let src = std::fs::read_to_string(script).map_err(|e| e.to_string())?;
     let mut extra = Vec::new();

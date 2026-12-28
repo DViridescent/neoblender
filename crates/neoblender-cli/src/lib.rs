@@ -1377,20 +1377,7 @@ fn eval_with_sheet(
             }
         } else {
             let info = if mesh_only_glb && readback::Format::of(p) == Some(readback::Format::Glb) {
-                // Blender's bpy.ops.export_scene.gltf defaults to no cameras/lights.
-                // Keep them in the native IR and render, but preserve export semantics.
-                // Like Blender, an armature without an action exports at rest unless
-                // the source export asked for export_bake_animation.
-                let mut mesh_scene = if glb_bake_ik {
-                    neoblender_kernel::try_scene_for_glb(&session.scene)?.into_owned()
-                } else {
-                    session.scene.clone()
-                };
-                mesh_scene.lights.clear();
-                if !include_cameras_glb {
-                    mesh_scene.cameras.clear();
-                    mesh_scene.animations.retain(|track| !track.channel.is_camera());
-                }
+                let mut mesh_scene = bpy::glb_scene(&session.scene, include_cameras_glb, glb_bake_ik)?;
                 if let Some(n) = bake_materials {
                     mesh_scene =
                         neoblender_render::bake::materials(std::borrow::Cow::Owned(mesh_scene), n)?.into_owned();
@@ -2037,6 +2024,7 @@ USAGE:
     --require-expect       Refuse output if checks fail or none are declared (default: report only)
 
   neoblender bpy <script.py> [--native-only|--blender-only] [--ir scene.json] [eval options]
+  neoblender bpy --batch <new-directory> <script.py>... [--json]   Native GLBs, one per script
   neoblender render <scene.json|capture.json> [eval options]
   neoblender three import <url|directory|index.html> --out capture.json [--fps 60 --frames N]
   neoblender three export <scene.json|capture.json|file.blend> --out viewer/

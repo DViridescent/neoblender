@@ -16,6 +16,34 @@ embedded source. You can still select an interpreter with
 `NEOBLENDER_PYTHON`. The CLI reads your script as source on every call
 and writes no adapter cache to your project.
 
+## Export a group of scripts
+
+```sh
+neoblender bpy --batch models docs/benchmarks/2026-12-27/inputs/*.py --json
+```
+
+This command writes six GLBs in a **new** directory called `models`.
+Each trusted script gets its own scene and Python process. On Unix, the
+CLI starts a single-threaded interpreter, loads the adapter once and
+forks a fresh child per script. Other platforms start an interpreter
+per script. The worker exits with the command. Jobs run sequentially,
+so only one scene needs to fit in memory at a time.
+
+Each input must have a unique filename stem and support native capture.
+`cube.py` produces `models/cube.glb`, even if its one deferred
+`bpy.ops.export_scene.gltf` call names `output.glb`. Export options such
+as `export_apply` and `export_cameras` still apply. Without a call, the
+usual `--out model.glb` defaults apply. Use the single-script command for
+Blender fallback, renders, `.blend` files or other output flags.
+
+The CLI reserves filenames and writes to a temporary sibling directory.
+If a script is rejected or an export fails, the command returns an error
+without publishing the directory. It leaves existing destinations alone.
+On success, `--json` lists the source, final path and GLB readback findings
+for every artifact in input order.
+
+## Supported operations
+
 - Native core: mesh primitives (cube, cylinder, cone, UV sphere, torus, plane), `from_pydata` polygon meshes (including non-planar quads with deterministic tessellation), BMesh vertex/edge/face construction and mesh round trips, object transforms, Principled inputs, common array/bevel/solidify/decimate/closed-mesh boolean modifiers, perspective cameras, analytic lights, uniform world and basic render settings.
 - Native modeling subset: affine `mathutils.Matrix`, XYZ `Euler`, static `Quaternion`, vector tracking and rotation differences, BMesh cube/cone construction, rotate/scale/translate through matrices, isolated full-face-region extrusion, full edge-profile spin, merge-by-distance, short-edge quad triangulation, normals and sharp-edge shading. A limited full-box, all-edge bevel is deferred to the Rust modifier; arbitrary edits against its newly created topology are not supported.
 - Native scene subset: compatible single-material static joins, evaluated dependency-graph matrix snapshots, static evaluated modifier snapshots, active-object context override, static linked mesh-to-mesh parenting with parent-inverse TRS (shear and animated parenting fall back), location/Euler rotation/scale keyframes, action-slot channel bag access, frame evaluation at exact keys or through linear/constant interpolation (not arbitrary Blender Bezier handles), and path assembly using only `os.getcwd` and `os.path.join`.

@@ -2516,12 +2516,16 @@ def capture(src):
     result['exports']=exports
     return result
 
-def main():
+def response(src):
     try:
-        description=capture(sys.stdin.read())
-        print(json.dumps({'ok':True,'description':description},allow_nan=False))
+        description=capture(src)
+        return json.dumps({'ok':True,'description':description},allow_nan=False)
     except Exception as exc:
-        print(json.dumps({'ok':False,'reason':f'{type(exc).__name__}: {exc}'}))
+        return json.dumps({'ok':False,'reason':f'{type(exc).__name__}: {exc}'})
+
+
+def main():
+    print(response(sys.stdin.read()))
 
 
 if __name__=='__main__': main()
