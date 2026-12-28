@@ -297,6 +297,29 @@ fn stub_cuda(out_dir: &Path, why: &str) {
     }
 }
 
+// Older toolkits can still build for their own cards. In particular, do
+// not pass sm_120 to an nvcc that only knows Turing, Ampere and Ada.
+// Keep PTX for cards newer than the compiler. Explicit requests go through
+// unchanged so a missing target in a release build remains a hard error.
+#[cfg(feature = "cuda")]
+fn default_cuda_sass(nvcc: &Path) -> String {
+    let output = Command::new(nvcc).arg("--list-gpu-code").output();
+    let Some(codes) = output.ok().filter(|o| o.status.success()) else {
+        println!("cargo:warning=nvcc could not list GPU targets, building the CUDA kernels with PTX only");
+        return String::new();
+    };
+    let codes = String::from_utf8_lossy(&codes.stdout);
+    ["75", "86", "89", "120"]
+        .into_iter()
+        .filter(|sm| {
+            codes
+                .split_whitespace()
+                .any(|code| code.strip_prefix("sm_") == Some(*sm))
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 #[cfg(feature = "cuda")]
 fn build_cuda() {
     for f in [
@@ -353,7 +376,7 @@ fn build_cuda() {
     // NB_CUDA_SASS: comma-separated SM versions, default Turing, Ampere (RTX 30, A10), Ada (RTX 40, L4, L40S),
     // Blackwell (RTX 50, RTX PRO 6000); empty = PTX only (faster development builds).
     let sass: Vec<String> = env::var("NB_CUDA_SASS")
-        .unwrap_or_else(|_| "75,86,89,120".into())
+        .unwrap_or_else(|_| default_cuda_sass(&nvcc))
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
