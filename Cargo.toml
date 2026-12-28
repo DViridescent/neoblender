@@ -57,11 +57,10 @@ strip = false
 [profile.wasm-release.package.neoblender-render]
 opt-level = 3
 
-# Smallest binary (opt-level "z").
+# Start from native release so the renderer override never reaches the
+# smallest build. Keep wasm-bindgen's features and fat LTO in both.
 [profile.wasm-min]
-inherits = "wasm-release"
+inherits = "release"
 opt-level = "z"
-
-# Package overrides are inherited too.
-[profile.wasm-min.package.neoblender-render]
-opt-level = "z"
+lto = "fat"
+strip = false
