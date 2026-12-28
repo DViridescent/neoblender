@@ -1220,7 +1220,7 @@ NB_INLINE float env_pdf(float3 d) {
     uint32_t j = min((uint32_t)((1.0f - uv.y) * (float)PP().env_h), PP().env_h - 1);
     return env_pdf_texel(i, j);
 }
-NB_INLINE bool env_sample(float u1, float u2, float coin, float3 &d, float3 &le, float &pdf) {
+NB_INLINE bool env_sample(float u1, float u2, float extra, float3 &d, float3 &le, float &pdf) {
     if (env_black()) return false;
     if (PP().env_solid == 1u) {
         float z = 1.0f - 2.0f * u1;
@@ -1232,16 +1232,19 @@ NB_INLINE bool env_sample(float u1, float u2, float coin, float3 &d, float3 &le,
         return true;
     }
     uint32_t w = PP().env_w, h = PP().env_h;
-    // A single 24-bit draw cannot address every 8K texel, let alone
-    // supply an alias decision too. Pick the axes independently, keeping
-    // the sub-texel fractions for jitter and a separate draw for the coin.
-    float sx = u1 * float(w), sy = u2 * float(h);
-    uint32_t col = min(uint32_t(sx), w - 1u), row_index = min(uint32_t(sy), h - 1u);
-    uint32_t idx = row_index * w + col;
-    NbAlias e = ENV_ALIAS(idx);
-    uint32_t k = coin < e.prob ? idx : e.alias;
-    float fx = sx - float(col);
-    u2 = sy - float(row_index);
+    // Match EnvMap::sample_refined, including the random dimensions. Use both
+    // 24-bit draws before scaling so large maps keep sub-bucket precision.
+    const uint32_t count = w * h;
+    const double scaled = (double(u1) + double(extra) * 0x1p-24) * double(count);
+    const uint32_t idx = min(uint32_t(scaled), count - 1u);
+    const float rem = clampf(float(scaled - double(idx)), 0.0f, 1.0f);
+    const NbAlias e = ENV_ALIAS(idx);
+    const bool direct = rem < e.prob;
+    const uint32_t k = direct ? idx : e.alias;
+    // Remap the selected interval to a uniform horizontal texel offset.
+    const float width = direct ? e.prob : 1.0f - e.prob;
+    const float offset = direct ? rem : rem - e.prob;
+    float fx = width > 0.0f ? clampf(offset / width, 0.0f, 1.0f) : 0.5f;
     // Invert the Mapping rotation for source-to-world sampling.
     fx += PP().env_solid_color[3] * (float)w;
     uint32_t j = k / w;
@@ -1447,6 +1450,41 @@ NB_COLD bool select_light(float3 p, float u, uint32_t &idx, float &psel) {
     return false;
 }
 
+// The finite point source is a disk facing the original shading point.
+// The hit and direct-light techniques must use the same solid-angle PDF.
+NB_INLINE float disk_pdf(float r, float d2, float cosine) {
+    return d2 / (PI_F * r * r * fmaxf(cosine, 1e-6f));
+}
+NB_INLINE float sun_pdf(float cos_half) {
+    return 1.0f / (TAU_F * (1.0f - cos_half));
+}
+
+NB_INLINE bool round_light_hit(const NbLightG &l, float3 o, float3 d, float3 source, float limit,
+                               float &t, float &pdf, float3 &le) {
+    if (l.kind == 1u && l.a[3] > 0.0f && l.has_spot == 0u) {
+        // After alpha crossings, intersect from the current origin but
+        // keep the disk orientation and PDF relative to the last scatter.
+        const float3 axis = safe_normalize(v3(l.a) - source);
+        const float cosine = dot(d, axis);
+        if (cosine <= 0.0f) return false;
+        const float3 to = v3(l.a) - o;
+        t = dot(to, axis) / cosine;
+        const float3 delta = d * t - to;
+        if (t <= 0.0f || t >= limit || dot(delta, delta) > l.a[3] * l.a[3]) return false;
+        const float3 full = (o + d * t) - source;
+        pdf = disk_pdf(l.a[3], dot(full, full), cosine);
+        le = v3(l.le);
+        return true;
+    }
+    if (l.kind == 2u && !isfinite(limit) && l.a[3] < 1.0f && dot(d, v3(l.a)) >= l.a[3]) {
+        t = NB_INF;
+        pdf = sun_pdf(l.a[3]);
+        le = v3(l.le) * pdf;
+        return true;
+    }
+    return false;
+}
+
 NB_INLINE bool sample_light(float3 p, float4 u, LightSample &out) {
     uint32_t idx;
     float psel;
@@ -1505,13 +1543,11 @@ NB_INLINE bool sample_light(float3 p, float4 u, LightSample &out) {
         float r = l.a[3];
         float3 q = lp;
         float3 lightn = safe_normalize(p - lp);
-        float pdf_area_fac = 1.0f;
         if (r > 0.0f) {
             float3 t, b;
             make_frame(lightn, t, b);
             float2 dd = sample_disk(u.y, u.z);
             q = q + t * (dd.x * r) + b * (dd.y * r);
-            pdf_area_fac = 1.0f / (PI_F * r * r);
         }
         float3 to = q - p;
         float d2 = dot(to, to);
@@ -1532,21 +1568,25 @@ NB_INLINE bool sample_light(float3 p, float4 u, LightSample &out) {
             if (att <= 0.0f) return false;
             le *= att;
         }
-        float pdf = r > 0.0f ? pdf_area_fac * d2 / fmaxf(fabsf(dot(lightn, -dir)), 1e-6f) : d2;
-        out.dir = dir; out.dist = dist; out.le = le; out.pdf = pdf * psel; out.mis = false;
+        float pdf = r > 0.0f ? disk_pdf(r, d2, fabsf(dot(lightn, -dir))) : d2;
+        out.dir = dir; out.dist = dist; out.le = le; out.pdf = pdf * psel;
+        out.mis = r > 0.0f && l.has_spot == 0u;
         return true;
     }
     // sun
     float3 sd = v3(l.a);
     float cos_half = l.a[3];
     float3 dir = sd;
-    if (cos_half < 0.999999f) {
-        float z = mixf(1.0f, cos_half, u.y);
-        float r = sqrtf(fmaxf(1.0f - z * z, 0.0f));
+    const bool finite_sun = cos_half < 1.0f;
+    float pdf = 1.0f;
+    if (finite_sun) {
+        float dz = (1.0f - cos_half) * u.y;
+        float r = sqrtf(dz * (2.0f - dz));
         float phi = TAU_F * u.z;
-        dir = safe_normalize(to_world(f3(r * cosf(phi), r * sinf(phi), z), v3(l.b), v3(l.c), sd));
+        dir = safe_normalize(to_world(f3(r * cosf(phi), r * sinf(phi), 1.0f - dz), v3(l.b), v3(l.c), sd));
+        pdf = sun_pdf(cos_half);
     }
-    out.dir = dir; out.dist = NB_INF; out.le = v3(l.le); out.pdf = psel; out.mis = false;
+    out.dir = dir; out.dist = NB_INF; out.le = v3(l.le) * pdf; out.pdf = psel * pdf; out.mis = finite_sun;
     return true;
 }
 
@@ -1771,21 +1811,26 @@ NB_INLINE bool shade_step(PathState &st, Sampler &s, const HitG &h, ShadowReq &s
     float3 sigma_t = FC_HAS_VOLUME ? (v3(P.fog_color_density) * P.fog_color_density[3]) : f3(0.0f);
     bool has_vol = FC_HAS_VOLUME && (maxc(sigma_t) > 0.0f);
 
-    if (!st.camera_ray) {
+    if (!st.camera_ray && st.mis_pdf >= 0.0f) {
+        const float3 source = o - d * st.mis_distance;
         for (uint32_t li = 0; li < P.n_lights; li++) {
             const NbLightG &l = LIGHT(li);
-            if (l.kind != 0u) continue;
-            float t;
-            if (rect_intersect(o, d, v3(l.a), v3(l.b), v3(l.c), l.a[3], l.b[3], v3(l.d), t) && t < t_geo) {
-                float3 dummy;
-                float pdf_sa = rect_sample(o - d * st.mis_distance, v3(l.a), v3(l.b), l.a[3], v3(l.c), l.b[3], false,
-                                           0.0f, 0.0f, dummy);
-                float lp = pdf_sa * light_sel_pdf(o - d * st.mis_distance, li);
-                float w = st.mis_pdf > 0.0f ? power_heuristic(st.mis_pdf, lp) : 1.0f;
-                float3 clt = st.tp * v3(l.le) * w;
-                if (has_vol) clt *= exp3(-sigma_t * t);
-                add_clamped(st.L, clt, (int)st.bounce - 1);
+            float t, pdf_sa;
+            float3 le;
+            if (l.kind == 0u) {
+                if (!rect_intersect(o, d, v3(l.a), v3(l.b), v3(l.c), l.a[3], l.b[3], v3(l.d), t) || t >= t_geo)
+                    continue;
+                float3 hit = o + d * t;
+                pdf_sa = rect_sample(source, v3(l.a), v3(l.b), l.a[3], v3(l.c), l.b[3], false, 0.0f, 0.0f, hit);
+                le = v3(l.le);
+            } else if (!round_light_hit(l, o, d, source, t_geo, t, pdf_sa, le)) {
+                continue;
             }
+            float lp = pdf_sa * light_sel_pdf(source, li);
+            float w = st.mis_pdf > 0.0f ? power_heuristic(st.mis_pdf, lp) : 1.0f;
+            float3 clt = st.tp * le * w;
+            if (has_vol) clt *= isfinite(t) ? exp3(-sigma_t * t) : f3(0.0f);
+            add_clamped(st.L, clt, (int)st.bounce - 1);
         }
     }
 

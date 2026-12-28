@@ -1409,6 +1409,80 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    /// In a dark world these two highlights can only come from the finite
+    /// emitter. At low spp the direct proposal alone misses the mirror peak.
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn cuda_matches_cpu_finite_emitter_reflections() {
+        if crate::gpu_device_name().is_none() {
+            return;
+        }
+        let mut scene = build_rich_test_scene();
+        scene.environment.strength = 0.;
+        scene.objects.retain(|_, obj| obj.id == "ground");
+        scene.objects.get_mut("ground").unwrap().material_id = "gold_mat".into();
+        scene.materials.get_mut("gold_mat").unwrap().roughness = 0.08;
+        scene.cameras[0].position = [0., 0., 3.];
+        scene.cameras[0].target = [0., 0., 0.];
+        scene.cameras[0].up = [0., 1., 0.];
+        scene.lights.truncate(1);
+        for (name, kind, energy) in [
+            (
+                "disk",
+                LightKind::Point {
+                    position: [0.55, 0.3, 2.],
+                    radius: 0.32,
+                },
+                6.0,
+            ),
+            (
+                "sun",
+                LightKind::Sun {
+                    direction: [0.1, 0.08, -1.],
+                    angle_deg: 10.0,
+                },
+                0.025,
+            ),
+        ] {
+            scene.lights[0].kind = kind;
+            scene.lights[0].energy = energy;
+            let frame = evaluate_static(&scene, 0., &BTreeMap::new());
+            let opts = PathTraceOptions {
+                width: 128,
+                height: 96,
+                samples: 16,
+                denoise: false,
+                seed: 9,
+                device: crate::RenderDevice::Cpu,
+                ..Default::default()
+            };
+            let cpu = render_pathtrace(&scene, &frame, &opts);
+            let (gpu, st) = crate::render_pathtrace_gpu_only(
+                &scene,
+                &frame,
+                &PathTraceOptions {
+                    device: crate::RenderDevice::Gpu,
+                    ..opts
+                },
+            )
+            .expect("OptiX render");
+            assert_eq!(st.device, "optix");
+            // Measure the highlight, so dark pixels cannot hide an error.
+            let mut count = 0;
+            let mut absolute_error = 0u64;
+            for (a, b) in cpu.rgba.chunks_exact(4).zip(gpu.rgba.chunks_exact(4)) {
+                if a[0].max(b[0]) >= 96 {
+                    count += 1;
+                    absolute_error += (0..3).map(|i| a[i].abs_diff(b[i]) as u64).sum::<u64>();
+                }
+            }
+            assert!(count > 100, "{name} reflection missing: {count} pixels");
+            let mae = absolute_error as f64 / (3 * count) as f64;
+            eprintln!("{name} reflection: {count} pixels, MAE {mae:.3}");
+            assert!(mae < 4.0, "{name} reflection MAE {mae:.3}");
+        }
+    }
+
     /// three.js source-light replay (ambient on the camera hit, camera-only emission, direct-only rough surfaces)
     /// and a solid camera background on the NVIDIA kernels against the CPU.
     #[cfg(feature = "cuda")]
