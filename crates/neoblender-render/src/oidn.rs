@@ -6,12 +6,10 @@
 //! callers fall back to the built-in A-Trous filter. GPU renders at preview sample counts run the same network
 //! (OIDN's "fast" weights) as Metal compute kernels instead (`metal_nn.rs`); `HB_DENOISER=oidn` keeps OIDN.
 //!
-//! Prefilter: "Fast" by default (albedo/normal passed as-is, `cleanAux = false`). Cycles defaults to
-//! "Accurate" (denoise the guides first); on the showcase scenes at 24 spp both give the same PSNR against a
-//! 1024 spp Cycles reference while Fast is ~6x cheaper (180 ms vs 1.2 s at 640x480 on CPU), so it is the
-//! default. `HB_OIDN_PREFILTER=accurate` restores Cycles' behaviour. Pinhole CPU movies at 12–64 spp
-//! use "balanced". Stills use "fast" through 64 spp, then OIDN's default. `HB_OIDN_QUALITY=fast|balanced|high`
-//! overrides, `HB_OIDN_DEVICE=metal` tries the GPU device (slow to initialise per process).
+//! At 12–64 spp, standalone CPU stills from 64 Ki to 2 Mi pixels can use balanced guide
+//! prefilters with high-quality colour. Pinhole CPU movies can select balanced colour with
+//! noisy guides. Explicit `NB_OIDN_QUALITY`, `NB_OIDN_PREFILTER` and `NB_DENOISER` controls
+//! take precedence. See docs/CPU_RENDERING.md for the size limits and fallbacks.
 
 #[path = "still_band.rs"]
 mod still_band;
@@ -702,9 +700,15 @@ impl Plan {
                     plan.normal = Some(new_buf()?);
                 }
             }
-            let set_quality = |f: Handle| {
-                if quality != 0 {
-                    (api.oidnSetFilterInt)(f, c_quality.as_ptr(), quality);
+            let set_quality = |f: Handle, level| {
+                if level != 0 {
+                    (api.oidnSetFilterInt)(f, c_quality.as_ptr(), level);
+                }
+                if kind == "cpu" && guides == Guides::BalancedPrefilter {
+                    // This is a per-filter scratch budget. OIDN can tile a
+                    // large still internally, preserving the guide support
+                    // and the frame's exposure. It does not cap process RSS.
+                    (api.oidnSetFilterInt)(f, c"maxMemoryMB".as_ptr(), 768);
                 }
             };
             for (name, buf, normal) in [(&c_albedo, plan.albedo, false), (&c_normal, plan.normal, true)] {
@@ -717,13 +721,9 @@ impl Plan {
                     plan.filters.push(f);
                     (api.oidnSetFilterImage)(f, name.as_ptr(), buf, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0);
                     (api.oidnSetFilterImage)(f, c_output.as_ptr(), buf, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0);
-                    if guides != Guides::Prefilter {
-                        // Only the requested auxiliary RT filters use OIDN balanced.
-                        // The colour network keeps the request's quality.
-                        (api.oidnSetFilterInt)(f, c_quality.as_ptr(), 5);
-                    } else {
-                        set_quality(f);
-                    }
+                    // A balanced guide plan keeps the colour network's
+                    // requested quality independent of both RT prefilters.
+                    set_quality(f, if guides == Guides::Prefilter { quality } else { 5 });
                     (api.oidnCommitFilter)(f);
                 }
             }
@@ -746,10 +746,9 @@ impl Plan {
                 // A fixed scale replaces OIDN's autoexposure (a region denoised with its full frame's value).
                 set_float(f, c("inputScale").as_ptr(), f32::from_bits(bits));
             }
-            set_quality(f);
-            // The tiled autoexposure plan commits once the complete input
-            // film is available. Its exposure can change between frames.
-            if plan.tiles.is_none() || input_scale.is_some() {
+            set_quality(f, quality);
+            // Commit variable-exposure plans with the full film available.
+            if input_scale.is_some() || (plan.tiles.is_none() && !meter_cpu_still(api, kind, key)) {
                 (api.oidnCommitFilter)(f);
             }
             Some(())
@@ -797,9 +796,8 @@ fn quality_for(spp: u32) -> i32 {
         "fast" => 4,
         "balanced" => 5,
         "high" => 6,
-        // Default: the "fast" network for preview budgets (measured on the four showcase scenes at
-        // 24 spp: within +-0.2 dB PSNR of "high" against the Cycles reference, at half the cost),
-        // OIDN's default "high" for final-quality sample counts.
+        // Base plan for previews, explicit OIDN and fallback. The CPU
+        // still / movie policies can request a different plan below.
         _ => {
             if spp <= 64 {
                 4
@@ -1200,6 +1198,16 @@ unsafe fn execute_full(
 ) -> Result<Vec<[f32; 3]>, PlanError> {
     let key = plan.key;
     let t = std::time::Instant::now();
+    if meter_cpu_still(api, kind, key) {
+        // Use exactly the scale recorded for region edits. The library's
+        // own reduction can round differently, enough to change an 8-bit
+        // channel. Keep changing exposures out of the plan cache key.
+        let scale = crate::denoiser::oidn_autoexposure(key.0, key.1, color);
+        let f = *plan.filters.last().ok_or(PlanError::Unavailable)?;
+        (api.oidnSetFilterFloat.ok_or(PlanError::Unavailable)?)(f, c"inputScale".as_ptr(), scale);
+        (api.oidnCommitFilter)(f);
+        check_device(api, dev)?;
+    }
     let write = |b: Handle, v: &[[f32; 3]]| {
         let (p, len) = as_bytes(v);
         (api.oidnWriteBuffer)(b, 0, len, p);
@@ -1245,6 +1253,44 @@ unsafe fn execute_full(
         eprintln!("oidn[{}]: execute {:.1}ms", kind, t.elapsed().as_secs_f64() * 1000.0);
     }
     Ok(out)
+}
+
+fn meter_cpu_still(api: &Api, kind: &str, key: Key) -> bool {
+    kind == "cpu" && key.3 == Guides::BalancedPrefilter && key.6.is_none() && api.oidnSetFilterFloat.is_some()
+}
+
+#[test]
+#[ignore = "requires CPU OIDN 2 with inputScale support"]
+fn cpu_still_metering_matches_fixed_region_scale_after_exposure_changes() {
+    let mut d = device().expect("OIDN").lock().unwrap();
+    assert_eq!(d.kind, "cpu");
+    let (w, h) = (96, 80);
+    let mut key = (w, h, 6, Guides::BalancedPrefilter, true, true, None);
+    assert!(meter_cpu_still(d.api, d.kind, key));
+    let a = vec![[0.5; 3]; w * h];
+    let n = vec![[0., 0., 1.]; w * h];
+    for exposure in [0.125, 16., 0.125] {
+        let color: Vec<_> = (0..w * h).map(|i| [exposure * (i % 11) as f32; 3]).collect();
+        let mut render = |k| unsafe {
+            run(
+                &mut d,
+                false,
+                k,
+                &color,
+                Some(&a),
+                Some(&n),
+                Some(0),
+                &Err::<(), String>,
+            )
+            .unwrap()
+            .expect("CPU still plan")
+        };
+        key.6 = None;
+        let full = render(key);
+        key.6 = Some(crate::denoiser::oidn_autoexposure(w, h, &color).to_bits());
+        let region = render(key);
+        assert!(full == region, "changed exposure was not applied to a reused plan");
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -1540,7 +1586,7 @@ pub(crate) fn denoise_scaled<E>(
                 }
             }
         }
-    } else if policy == OidnDevice::Assist
+    } else if matches!(policy, OidnDevice::Assist | OidnDevice::StillCpu)
         && GPU_ASSIST.load(Ordering::Relaxed)
         && primary.lock().map(|d| d.kind == "cpu").unwrap_or(false)
     {
@@ -1561,6 +1607,17 @@ pub(crate) fn denoise_scaled<E>(
     }
     let Ok(mut d) = primary.lock() else { return Ok(None) };
     let kind = d.kind;
+    if policy == OidnDevice::StillCpu && kind == "cpu" && key.2 == 4 && key.4 && key.5 {
+        // Clean both guide planes at balanced quality, then reconstruct
+        // colour at high quality. Reuse the existing per-plan cache key.
+        // A failed plan must leave the ordinary OIDN path available.
+        let mut still = key;
+        still.2 = 6;
+        still.3 = Guides::BalancedPrefilter;
+        if let Some(out) = unsafe { run(&mut d, false, still, color, albedo, normal, still_seed, &on_error) }? {
+            return Ok(Some((out, "oidn-still")));
+        }
+    }
     if policy == OidnDevice::BalancedCpu && kind == "cpu" && key.2 == 4 {
         // Keep the noisy auxiliary textures. Only the colour network changes.
         // Older OIDN builds may lack this plan. Retry the ordinary network

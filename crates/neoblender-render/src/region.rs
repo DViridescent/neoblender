@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 /// on input pixels up to 94 px away (3x3 convolutions on five levels, four 2x2 poolings and upsamplings), so 96 px
 /// leaves the region's denoised pixels exactly as in the full frame.
 pub const UNET_MARGIN: u32 = 96;
-/// OIDN's accurate mode ("oidn-quality") first denoises albedo and normal with the same network: twice the reach.
+/// OIDN guide prefilters run before the colour network, doubling the reach.
 pub const UNET_PREFILTER_MARGIN: u32 = 192;
 /// Margin for the A-Trous fallback: 4 passes of a 5-tap kernel at steps 1, 2, 4, 8 (30 px) plus the 3x3 despike.
 pub const ATROUS_MARGIN: u32 = 32;
@@ -135,7 +135,7 @@ pub fn margin_for(denoiser: &str, adaptive_checks: u32) -> u32 {
         .unwrap_or(match denoiser {
             "none" => 0,
             "atrous" | "guided" => ATROUS_MARGIN,
-            "oidn-quality" | "oidn-quality-metal" => UNET_PREFILTER_MARGIN,
+            "oidn-quality" | "oidn-quality-metal" | "oidn-still" => UNET_PREFILTER_MARGIN,
             _ => UNET_MARGIN,
         });
     base.saturating_add(adaptive_checks)
@@ -601,7 +601,9 @@ pub fn render_over_with_background(
     let denoise = now["denoise"].as_bool().unwrap_or(false);
     let denoiser = match &record {
         Some(r) => r["denoiser"].as_str().unwrap_or("metal-nn").to_string(),
-        None if denoise => "metal-nn".into(),
+        // Without a record we cannot know the guide plan in advance.
+        // Allow the full prefilter margin even if only one network runs.
+        None if denoise => "oidn-quality".into(),
         None => "none".into(),
     };
     let look = scene
@@ -649,7 +651,10 @@ pub fn render_over_with_background(
                 stats.denoiser,
                 base_path.display()
             );
-            if !(stats.denoiser.starts_with("oidn") && last_dn.starts_with("oidn")) {
+            if stats.denoiser == "oidn-still"
+                || last_dn == "oidn-still"
+                || !(stats.denoiser.starts_with("oidn") && last_dn.starts_with("oidn"))
+            {
                 return Err(format!("{msg}; {} is unchanged: render the full frame", out.display()));
             }
             warnings.push(format!("{msg}: a faint seam is possible"));
@@ -856,6 +861,7 @@ mod tests {
         assert_eq!(margin_for("guided", 2), ATROUS_MARGIN + 2);
         assert_eq!(margin_for("oidn-quality-metal", 1), UNET_PREFILTER_MARGIN + 1);
         assert_eq!(margin_for("oidn-quality", 1), UNET_PREFILTER_MARGIN + 1);
+        assert_eq!(margin_for("oidn-still", 1), UNET_PREFILTER_MARGIN + 1);
         assert_eq!(margin_for("metal-nn", 0), UNET_MARGIN);
     }
 

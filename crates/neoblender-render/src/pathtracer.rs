@@ -6156,6 +6156,7 @@ fn try_trace(
     if device == RenderDevice::Gpu {
         eprintln!("hb: GPU path tracer needs macOS + Metal or an NVIDIA build (--features cuda); using CPU");
     }
+    let single_frame = pass.is_none();
     let movie = matches!(pass, Some(FilmPass::Movie));
     let (accumulator, history) = match pass {
         #[cfg(target_os = "macos")]
@@ -6244,7 +6245,11 @@ fn try_trace(
             lens,
             accumulator,
             shutter: Vec::new(),
-            output: Output::for_film(movie, used_device, aperture == 0.),
+            output: if single_frame && used_device == "cpu" {
+                Output::CpuStill
+            } else {
+                Output::for_film(movie, used_device, aperture == 0.)
+            },
         }),
         filter_failure_policy(require_gpu),
     )?;
@@ -7500,6 +7505,9 @@ fn metal_nn_scaled(
 enum Output {
     #[default]
     Still,
+    // Only standalone CPU renders. A temporal observation or a thin-lens
+    // movie can otherwise look exactly like a still to the output filter.
+    CpuStill,
     PinholeMovie,
     // Sparse temporal observations share the still colour network.
     TemporalKey,
@@ -7510,6 +7518,21 @@ enum Output {
 }
 
 impl Output {
+    fn is_still(self) -> bool {
+        matches!(self, Self::Still | Self::CpuStill)
+    }
+
+    // Prefiltering both guides protects thin reflections at modest sample
+    // budgets. Limit the added setup cost on thumbnails and working set on
+    // large films. A crop must make the same choice as its full frame.
+    fn clean_still(self, choice: Denoiser, spp: u32, pixels: usize, custom: impl FnOnce() -> bool) -> bool {
+        self == Self::CpuStill
+            && choice == Denoiser::Oidn
+            && (12..=64).contains(&spp)
+            && (65_536..=2_097_152).contains(&pixels)
+            && !custom()
+    }
+
     // Changing the OIDN network hurt the stability of small defocused
     // highlights. Keep the existing still network for the entire exposure
     // if even one sampled pose has a finite aperture.
@@ -7559,6 +7582,7 @@ impl Output {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum OidnDevice {
     Primary,
+    StillCpu,
     BalancedCpu,
     Assist,
     PreferMetal,
@@ -7572,6 +7596,38 @@ pub(crate) enum OidnDevice {
     // Keep the normal input, skip its RT prefilter, and prefilter albedo.
     PreferMetalAlbedo,
     Edit,
+}
+
+#[test]
+fn clean_still_keeps_overrides_small_previews_and_sequences_separate() {
+    let still = Output::CpuStill;
+    for pixels in [65_536, 640 * 480, 1920 * 1080, 2_097_152] {
+        for spp in [12, 16, 64] {
+            assert!(still.clean_still(Denoiser::Oidn, spp, pixels, || false));
+            assert!(!still.clean_still(Denoiser::Oidn, spp, pixels, || true));
+        }
+    }
+    for output in [
+        Output::Still,
+        Output::PinholeMovie,
+        Output::TemporalKey,
+        Output::Capture,
+        Output::Interactive,
+        Output::Quality,
+    ] {
+        assert!(!output.clean_still(Denoiser::Oidn, 16, 1024 * 1024, || false));
+    }
+    for (spp, pixels) in [(11, 800_000), (65, 800_000), (12, 65_535), (12, 2_097_153)] {
+        assert!(!still.clean_still(Denoiser::Oidn, spp, pixels, || false));
+    }
+    for kind in [
+        Denoiser::OidnQuality,
+        Denoiser::MetalNn,
+        Denoiser::Guided,
+        Denoiser::Atrous,
+    ] {
+        assert!(!still.clean_still(kind, 16, 1024 * 1024, || false));
+    }
 }
 
 #[test]
@@ -7591,6 +7647,7 @@ fn balanced_movie_preserves_stills_preview_budgets_and_overrides() {
         assert!(!movie.balanced_movie(Denoiser::Oidn, spp, || true));
         for other in [
             Output::Still,
+            Output::CpuStill,
             Output::TemporalKey,
             Output::Capture,
             Output::Interactive,
@@ -8063,6 +8120,13 @@ fn finish_hdr<E>(
                         neoblender_ir::envvar::var("CORE_LOW_AUX").as_deref() == Ok("1"),
                     )
                 }
+            } else if output.clean_still(choice, spp, win.film_npx(), || {
+                physics_reference()
+                    || ["DENOISER", "OIDN_QUALITY", "OIDN_PREFILTER"]
+                        .iter()
+                        .any(|key| neoblender_ir::envvar::var_os(key).is_some())
+            }) {
+                OidnDevice::StillCpu
             } else if output.balanced_movie(choice, spp, || {
                 ["DENOISER", "OIDN_QUALITY", "OIDN_DEVICE", "OIDN_PREFILTER"]
                     .iter()
@@ -8084,14 +8148,16 @@ fn finish_hdr<E>(
                 policy,
                 choice == Denoiser::OidnQuality,
                 opts.denoise_scale,
-                (output == Output::Still).then_some(opts.seed),
+                output.is_still().then_some(opts.seed),
                 if device == "metal" {
                     on_filter_error
                 } else {
                     preserve_oidn
                 },
             )? {
-                denoiser = if on.starts_with("oidn-packed-") || on == "oidn-full-joint-metal" || on == "oidn-balanced" {
+                denoiser = if on.starts_with("oidn-packed-")
+                    || matches!(on, "oidn-full-joint-metal" | "oidn-balanced" | "oidn-still")
+                {
                     on
                 } else if choice == Denoiser::OidnQuality && on == "metal" {
                     "oidn-quality-metal"
@@ -8159,7 +8225,7 @@ fn finish_hdr<E>(
                     v
                 };
                 let mut v = v;
-                if output == Output::Still
+                if output.is_still()
                     && !transmissive
                     && choice == Denoiser::OidnQuality
                     && win.w == win.film_w
@@ -8172,7 +8238,7 @@ fn finish_hdr<E>(
                         eprintln!("nb: guided chroma {:.2} ms", start.elapsed().as_secs_f64() * 1e3);
                     }
                 }
-                if matches!(output, Output::Still | Output::PinholeMovie)
+                if (output.is_still() || output == Output::PinholeMovie)
                     && transmissive
                     && choice == Denoiser::OidnQuality
                     && spp >= 64
@@ -8239,7 +8305,7 @@ fn finish_hdr<E>(
     if denoiser != "none" && denoise_ms == 0.0 {
         denoise_ms = t1.elapsed().as_secs_f64() * 1000.0;
     }
-    let final_hdr = if matches!(output, Output::Still | Output::PinholeMovie)
+    let final_hdr = if (output.is_still() || output == Output::PinholeMovie)
         && transmissive
         && spp >= 64
         && (physics_reference() || specialized_transport())

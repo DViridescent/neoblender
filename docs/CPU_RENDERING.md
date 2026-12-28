@@ -148,6 +148,22 @@ to request a color-only image. Explicit guide consumers such as
 `NB_DUMP_AOV` still receive albedo and normals. The optional adaptive
 sampler uses the actual number of samples accepted at each pixel.
 
+At **12–64 spp**, a standalone CPU still with 65,536 to 2,097,152 pixels
+can use the `oidn-still` profile. It filters albedo and normals at Balanced
+quality and colour at High. This reduces speckles on reflective edges at
+the cost of extra time and memory. The library receives a 768 MB scratch
+budget per filter. Total process memory includes the scene, film and
+other buffers. Check `details.denoiser` in the JSON for the actual filter.
+
+The profile requires CPU OIDN. Its fallback is the regular OIDN plan.
+Set `NB_OIDN_QUALITY=fast` for the lighter colour pass with noisy guides.
+Explicit denoiser, quality and prefilter choices take precedence. The
+existing higher-quality glass plan, physics reference mode, movies, live
+relighting and temporal passes keep their own filter selection. The
+**full** image size determines the profile even for a small region.
+Re-render the frame before switching profiles or reusing a CPU panel
+render from an older build.
+
 Try `NB_DENOISER=guided` for a low-sample preview. The built-in filter
 uses three A-Trous passes. It estimates local noise from diagonal differences
 in the illumination after separating the base color. This keeps more detail
@@ -721,7 +737,7 @@ run the network, the renderer retries the original OIDN plan.
 Finite-aperture shots retain the original profile. A different network
 can improve still-image error while increasing shimmer in blurred
 highlights. One open lens among the shutter samples is enough to keep
-the original profile for the whole exposure. Stills, sub-12-spp previews,
+the original profile for the whole exposure. Sub-12-spp previews,
 the optional CPU temporal filter, and the higher-quality glass path at
 24 spp or more also keep their previous selection.
 
@@ -783,9 +799,15 @@ The CPU tracer and WebAssembly viewer cull indirect ray intersections with
 finite lights using a spatial index. Delta lights have no surface to hit.
 Area lights, point-light disks and finite suns still contribute in source
 order, including overlapping emitters. With up to 16 analytic lights the
-tracer walks a short mask directly. Direct sampling and the corresponding
-MIS weights use the same distribution as before, including world and mesh
-entries. Large area-light rigs reuse the fixed part of each light's weight
+tracer walks a short mask directly.
+
+For rigs with at least two rectangular panels, no other analytic light
+types and at most 16 sampling entries, the CPU tracer gives more draws
+to panels that face and illuminate the receiving surface. On metals the
+reflection direction and roughness also matter. Direct samples and rays
+that hit an emitter use the same probabilities, including world and mesh
+entries. Transmission, mixed rigs and reference transport keep their
+previous selection. Large area-light rigs reuse the fixed part of each light's weight
 and search the actual rounded CDF boundaries.
 
 ## Light groups
