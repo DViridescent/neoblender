@@ -132,6 +132,8 @@ Both engines used four CPU render threads, AgX, adaptive sampling and OIDN. At a
 
 ¹ Lower luma RMSE means closer to the same Cycles 512 reference. Both sides used adaptive sampling. Equal caps do not guarantee equal ray counts. [See the 17 additional frames](docs/benchmarks/2026-12-28/validation.csv) and [the earlier 12–128 spp sweep](docs/benchmarks/2026-12-27/README.md).
 
+**Matching the reflections in Cycles?** [Download the three scenes with pinned settings](https://etndktonurzhjxb7-pg.agentspace.page/#en/zephyr/128/default/3/1/0). Against Cycles 512, these settings came closer than Cycles at 128 on four fan and dial frames. The two camera frames still had 3.6% and 5.6% more error. [See the settings and all results](docs/benchmarks/2026-12-28/README.md#matching-the-look-of-cycles) · [Compare the two NeoBlender builds at 1080p](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/fullhd/index.html#en/amber/after/before/3/0).
+
 **Need a 4K still?** Limiting CPU denoiser scratch reduced Zephyr's peak RSS from **3,807 to 1,921 MiB** at 3840 × 2160, 12 spp, High with Accurate prefiltering. The PNG was byte-identical. Elapsed time rose from 34.87 to 36.12 s. [Before and after within NeoBlender](docs/benchmarks/2026-12-28/memory.csv).
 
 ### Script to GLB

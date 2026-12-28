@@ -132,6 +132,8 @@ NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83
 
 ¹ 亮度均方根误差越低，越接近同一张 Cycles 512 参考图。两边都开了自适应采样，相同上限下实际光线数可能不同。[另外 17 个画面的复核](docs/benchmarks/2026-12-28/validation.csv) · [上轮 12–128 采样测试](docs/benchmarks/2026-12-27/README.zh-CN.md)。
 
+**需要贴近 Cycles 的光泽？** [下载指定参数的三个场景](https://etndktonurzhjxb7-pg.agentspace.page/#zh/zephyr/128/default/3/1/0)。同一张 Cycles 512 参考图下，128 采样时风扇和旋钮的四帧比 Cycles 更接近参考，相机两帧的误差仍比 Cycles 高 3.6% 和 5.6%。[查看全部结果和设置](docs/benchmarks/2026-12-28/README.zh-CN.md#想贴近-cycles-的反射效果) · [1080p 新旧版对比](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/fullhd/index.html#zh/amber/after/before/3/0)。
+
 **出 4K 大图时**，限制 CPU 降噪临时内存后，风扇场景在 3840 × 2160、12 采样、High 画质和 Accurate 预滤下，进程峰值从 **3,807 降至 1,921 MiB**，PNG 逐字节相同。用时从 34.87 秒增至 36.12 秒。[NeoBlender 前后对照](docs/benchmarks/2026-12-28/memory.csv)。
 
 ### 脚本导出 GLB

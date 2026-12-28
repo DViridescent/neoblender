@@ -84,6 +84,47 @@ Relative to the common Cycles target, the new 12-sample images have lower luma e
 
 [17 more frames](validation.csv) compare both versions at 12 against the same older 256-sample CPU High reference per case, seed 51043. Three are the next frames of these shots at 800 × 600. Another 14 cover examples and gallery scenes at 400 × 300, including glass, an interior and the armillary. Luma error fell 7.3–24.3%, median 17.1%. These are single-image checks without Cycles timings. Some example scenes also informed development.
 
+### Matching the look of Cycles
+
+**[Switch reflection models and download the scenes](https://etndktonurzhjxb7-pg.agentspace.page/#en/zephyr/128/default/3/1/0)** · [Frame errors and SHA-256 digests](cycles-match.csv)
+
+These three original `.nb` scripts do not specify Cycles settings. For closer agreement with Cycles, append this line to a copy.
+
+```text
+render_settings(clamp_indirect=10, filter_glossy=1)
+```
+
+The numbers match the current defaults. Making them explicit selects the [directional reflection model](../../../crates/neoblender-render/src/pathtracer/transport.rs) used for Cycles settings. That changes how rough surfaces reflect light. Keep the existing settings for visual continuity. Imported scenes with embedded Cycles settings follow a separate path.
+
+Against Cycles 512, pinning the settings lowered luma RMSE by 2.0–14.3% across all 12 comparisons with the native default. The pinned images came closer than Cycles on six of six frames at 12 spp and four of six at 128. Amber still had 3.6% and 5.6% more error at 128. With NeoBlender's own default 512 reference as the target, the default settings were closer on the first frame of all three scenes at 128.
+
+| Frame | Cap | Default Neo | Pinned Neo | Cycles | Pinned vs Cycles |
+| :-- | --: | --: | --: | --: | --: |
+| [Amber F20](https://etndktonurzhjxb7-pg.agentspace.page/#en/amber/12/cycles/3/0/0) | 12 | 2.757 | 2.674 | 2.772 | -3.5% |
+| [Amber F20](https://etndktonurzhjxb7-pg.agentspace.page/#en/amber/128/cycles/3/0/0) | 128 | 1.768 | 1.640 | 1.552 | +5.6% |
+| [Amber F21](https://etndktonurzhjxb7-pg.agentspace.page/#en/amber/12/cycles/3/0/1) | 12 | 2.791 | 2.705 | 2.785 | -2.9% |
+| [Amber F21](https://etndktonurzhjxb7-pg.agentspace.page/#en/amber/128/cycles/3/0/1) | 128 | 1.771 | 1.643 | 1.586 | +3.6% |
+| [Zephyr F20](https://etndktonurzhjxb7-pg.agentspace.page/#en/zephyr/12/cycles/3/0/0) | 12 | 3.058 | 2.850 | 2.918 | -2.3% |
+| [Zephyr F20](https://etndktonurzhjxb7-pg.agentspace.page/#en/zephyr/128/cycles/3/0/0) | 128 | 2.134 | 1.838 | 1.872 | -1.8% |
+| [Zephyr F21](https://etndktonurzhjxb7-pg.agentspace.page/#en/zephyr/12/cycles/3/0/1) | 12 | 3.080 | 2.863 | 2.987 | -4.1% |
+| [Zephyr F21](https://etndktonurzhjxb7-pg.agentspace.page/#en/zephyr/128/cycles/3/0/1) | 128 | 2.118 | 1.815 | 1.885 | -3.7% |
+| [Relay F30](https://etndktonurzhjxb7-pg.agentspace.page/#en/relay/12/cycles/3/0/0) | 12 | 2.017 | 1.976 | 2.090 | -5.5% |
+| [Relay F30](https://etndktonurzhjxb7-pg.agentspace.page/#en/relay/128/cycles/3/0/0) | 128 | 1.087 | 1.033 | 1.051 | -1.7% |
+| [Relay F31](https://etndktonurzhjxb7-pg.agentspace.page/#en/relay/12/cycles/3/0/1) | 12 | 1.993 | 1.954 | 2.049 | -4.6% |
+| [Relay F31](https://etndktonurzhjxb7-pg.agentspace.page/#en/relay/128/cycles/3/0/1) | 128 | 1.079 | 1.024 | 1.071 | -4.3% |
+
+Each scene includes the next frame as an additional check. The same conditions apply as above, with NeoBlender CPU `0ab667da`, default denoising at 12 and `NB_DENOISER=quality` at 128. The table measures image agreement only. The README timings use the original settings. Image paths in the CSV are relative to the [comparison page](https://etndktonurzhjxb7-pg.agentspace.page/#en).
+
+A [separate studio control](https://etndktonurzhjxb7-pg.agentspace.page/cove.zip) removed the fan, kept its five lights and environment, and used 160 × 120, 512 fixed samples and no denoising. Mean signed brightness error fell from +1.007 to +0.023 levels. The difference also appeared with the key or environment alone. In the original model, setting the backdrop IOR to 1 in both engines reduced the bias to −0.003.
+
+### Checking at 1080p
+
+**[Compare 12 original images](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/fullhd/index.html#en/zephyr/after/before/3/1)** · [57 measurements and file digests](fullhd.csv)
+
+NeoBlender CPU only. This check uses 16:9, Zephyr F18, Amber F40 and Relay F49 at a cap of 12 and seed 3049. Each reference used the previous CPU High build, cap 256 and seed 51043. Each scene ran in all six orders of the three configurations (previous `a9b60493`, Fast and default on `0ab667da`), plus one reference. Each configuration produced identical PNG bytes on all six runs. Time and peak RSS are separate medians. System load varied. PNG names in the CSV are relative to the comparison page.
+
+The default reduced luma error by 21.4–27.6% at a cost of 0.75–1.19 s and 221–224 MiB per image. Fast reduced error by 10.3–13.8% and stayed within 2 MiB of the previous peak RSS.
+
 ## Scratch memory on large images
 
 Zephyr F20 at 12 samples. This comparison isolates the scratch limit in CPU OIDN, using `ac1d0132` and `0ab667da`. The 4K default selects Fast on both sides. High uses `NB_DENOISER=quality`. The PNG output is byte-identical within each row across the repeats. A filter gets a scratch budget, and process memory also includes film, geometry and other buffers. [16 runs](memory.csv)

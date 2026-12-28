@@ -84,6 +84,47 @@
 
 [另 17 个画面](validation.csv) 各用旧版 CPU High、上限 256、种子 51043 的参考图比较两版 12 采样。三张取上述三景的下一帧，800 × 600。其余 14 张取自样例和图库，400 × 300，覆盖玻璃、室内和浑天仪等场景。误差均有降低，降幅 7.3%–24.3%，中位数 17.1%。这些是单张复核，部分样例参与过开发，不计入 Cycles 测速。
 
+### 想贴近 Cycles 的反射效果
+
+**[切换两种反射设置，下载场景](https://etndktonurzhjxb7-pg.agentspace.page/#zh/zephyr/128/default/3/1/0)** · [逐图误差和 SHA-256](cycles-match.csv)
+
+这三个原始 `.nb` 场景均未设置 Cycles 参数。希望匹配 Cycles 时，可在脚本末尾加入一行。
+
+```text
+render_settings(clamp_indirect=10, filter_glossy=1)
+```
+
+10 和 1 与当前默认数值相同。显式设置会让[渲染器](../../../crates/neoblender-render/src/pathtracer/transport.rs)使用 Cycles 的方向性反射处理，影响粗糙表面的光泽。要保留现有镜头的外观，请保留原配置。已带有 Cycles 设置的导入场景另有处理。
+
+以同一张 Cycles 512 图为准，指定参数后 12 组的亮度误差比 NeoBlender 默认参数低 2.0%–14.3%。与相同采样上限的 Cycles 比，12 采样六帧都更接近参考，128 采样时相机两帧仍高 3.6% 和 5.6%。换用 NeoBlender 默认参数的 512 参考图，三景首帧在 128 采样时都是原配置的误差更小。
+
+| 场景 | 上限 | 默认参数 | 指定参数 | Cycles | 指定参数相对 Cycles |
+| :-- | --: | --: | --: | --: | --: |
+| [Amber F20](https://etndktonurzhjxb7-pg.agentspace.page/#zh/amber/12/cycles/3/0/0) | 12 | 2.757 | 2.674 | 2.772 | -3.5% |
+| [Amber F20](https://etndktonurzhjxb7-pg.agentspace.page/#zh/amber/128/cycles/3/0/0) | 128 | 1.768 | 1.640 | 1.552 | +5.6% |
+| [Amber F21](https://etndktonurzhjxb7-pg.agentspace.page/#zh/amber/12/cycles/3/0/1) | 12 | 2.791 | 2.705 | 2.785 | -2.9% |
+| [Amber F21](https://etndktonurzhjxb7-pg.agentspace.page/#zh/amber/128/cycles/3/0/1) | 128 | 1.771 | 1.643 | 1.586 | +3.6% |
+| [Zephyr F20](https://etndktonurzhjxb7-pg.agentspace.page/#zh/zephyr/12/cycles/3/0/0) | 12 | 3.058 | 2.850 | 2.918 | -2.3% |
+| [Zephyr F20](https://etndktonurzhjxb7-pg.agentspace.page/#zh/zephyr/128/cycles/3/0/0) | 128 | 2.134 | 1.838 | 1.872 | -1.8% |
+| [Zephyr F21](https://etndktonurzhjxb7-pg.agentspace.page/#zh/zephyr/12/cycles/3/0/1) | 12 | 3.080 | 2.863 | 2.987 | -4.1% |
+| [Zephyr F21](https://etndktonurzhjxb7-pg.agentspace.page/#zh/zephyr/128/cycles/3/0/1) | 128 | 2.118 | 1.815 | 1.885 | -3.7% |
+| [Relay F30](https://etndktonurzhjxb7-pg.agentspace.page/#zh/relay/12/cycles/3/0/0) | 12 | 2.017 | 1.976 | 2.090 | -5.5% |
+| [Relay F30](https://etndktonurzhjxb7-pg.agentspace.page/#zh/relay/128/cycles/3/0/0) | 128 | 1.087 | 1.033 | 1.051 | -1.7% |
+| [Relay F31](https://etndktonurzhjxb7-pg.agentspace.page/#zh/relay/12/cycles/3/0/1) | 12 | 1.993 | 1.954 | 2.049 | -4.6% |
+| [Relay F31](https://etndktonurzhjxb7-pg.agentspace.page/#zh/relay/128/cycles/3/0/1) | 128 | 1.079 | 1.024 | 1.071 | -4.3% |
+
+每景另取下一帧复核，其他测试条件同上。NeoBlender 使用 `0ab667da` 的 CPU 版本，12 采样用默认降噪，128 采样选 `NB_DENOISER=quality`。这组只比较画面，与首页默认场景的测速分开。CSV 中的图像路径相对[对照页](https://etndktonurzhjxb7-pg.agentspace.page/#zh)。
+
+[单独测试棚景](https://etndktonurzhjxb7-pg.agentspace.page/cove.zip)时去掉风扇，保留原来的五盏灯和环境光，160 × 120、固定 512 采样、关闭自适应和降噪。背景的平均亮度偏差从 +1.007 降到 +0.023 级。仅使用主灯或环境光时也能复现差异。原始反射模型下，两边都将背景折射率设为 1，偏差缩小到 −0.003 级。
+
+### 1080p 复核
+
+**[查看 12 张原图](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/fullhd/index.html#zh/zephyr/after/before/3/1)** · [57 次测量及文件摘要](fullhd.csv)
+
+只比较 NeoBlender CPU。换成 16:9 画幅，使用 Zephyr F18、Amber F40、Relay F49，采样上限 12，种子 3049。参考为旧版 CPU High、上限 256、种子 51043。比较旧版 `a9b60493`、新版 `0ab667da` 的 Fast 和默认档。每档六次，三档的六种顺序各一次，同一配置的 PNG 逐字节相同。参考图各一张。时间和峰值内存分别取中位数，系统负载有波动。CSV 中的 PNG 文件名相对对照页。
+
+三景的默认档亮度误差比旧版低 21.4%–27.6%，多用 0.75–1.19 秒和 221–224 MiB。Fast 档的误差降低 10.3%–13.8%，峰值内存与旧版相差不到 2 MiB。
+
 ## 大图降噪内存
 
 风扇 F20，采样上限 12。这里比较 `ac1d0132` 与 `0ab667da`，只改变 CPU OIDN 的临时内存预算。4K 默认两版均选择 Fast，High 使用 `NB_DENOISER=quality`。每一行的前后和重复输出均逐字节一致。预算按每个滤镜计算，进程还需要存放胶片、几何和其他缓冲。[16 次原始记录](memory.csv)
