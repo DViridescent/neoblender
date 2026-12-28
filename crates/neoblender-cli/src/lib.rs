@@ -1997,7 +1997,7 @@ USAGE:
       --exr-compression zip|none  Lossless 16-row ZIP or uncompressed (default)
     --lights <out.png>     Six lighting balances of a studio shot (CPU or Metal)
     --shots <out.png>      Contact sheet of studio presets
-    --pathtrace <out.png>  Built-in Cycles-matched path tracer (Metal GPU or CPU) + Metal NN or OIDN denoiser
+    --pathtrace <out.png>  Built-in path tracer (Metal, NVIDIA OptiX with CUDA builds, or CPU) with denoising
       --region x,y,w,h       Re-render only this rectangle (pixels, or fractions like 0.25,0.2,0.5,0.4) and lay it
                              into the last render (<out.png>, or --over <last.png>); same -W/-H/-s/--look/--exposure
       --revert               Put back the pixels the last --region render replaced (again: lay them in again)
