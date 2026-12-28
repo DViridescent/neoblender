@@ -48,6 +48,19 @@ for name in ("metal_pt.metal", "huge/base.metal", "cuda/nb_device.h"):
     code = (SRC / name).read_text()
     body = code.split("bool env_sample(", 1)[1].split("h = ", 1)[1].split(";", 1)[1]
     fragment = body.split("// Invert the Mapping rotation", 1)[0]
+    if name.endswith("nb_device.h"):
+        # CUDA matches the CPU's two 24-bit draws. Encode the same target cell
+        # and threshold as the axis/coin test, including buckets beyond 2^24.
+        fragment = r"""
+    const uint target = uint(u2 * h) * w + uint(u1 * w);
+    const double bits = ((double(target) + coin) / double(w * h)) * 0x1p24;
+    u1 = float(std::floor(bits) * 0x1p-24);
+    const float extra = float(std::floor((bits - std::floor(bits)) * 0x1p24) * 0x1p-24);
+""" + fragment + r"""
+    assert(idx == target);
+    const float expected = coin < .25f ? coin / .25f : (coin - .25f) / .75f;
+    assert(std::abs(fx - expected) < 3e-6f);
+"""
     test = CHECK.replace("/* sampler */", fragment)
     if name.endswith(".metal"):
         portal = next(line for line in code.splitlines() if "float coin = u.w < mass" in line)
