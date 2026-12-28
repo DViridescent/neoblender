@@ -93,9 +93,9 @@ neoblender bpy examples/05_bpy_compat.py --native-only --json --out out/part.glb
 
 ## Benchmarks
 
-**[Compare the three renders at 1×, 3× or 6×](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en)** · [Method and 27 PNGs](docs/benchmarks/2026-12-28/README.md) · [Raw timings](docs/benchmarks/2026-12-28/metrics.csv) · [Recalculate the scores](docs/benchmarks/2026-12-28/verify.py)
+**[Compare the three renders at 1×, 3× or 6×](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en)** · [Method and 30 PNGs](docs/benchmarks/2026-12-28/README.md) · [Raw timings](docs/benchmarks/2026-12-28/metrics.csv) · [Recalculate the scores](docs/benchmarks/2026-12-28/verify.py)
 
-Blender 5.3.0 and NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) ran on one Mac mini M4 Pro with 64 GiB. Times include launch, input and output unless marked resident. Ratios use median elapsed times.
+Blender 5.3.0 and NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) ran on one Mac mini M4 Pro with 64 GiB. Still-image timings include process launch, input and output. Ratios use median elapsed times.
 
 ### CPU rendering
 
@@ -122,7 +122,7 @@ Both engines used four CPU render threads, AgX, adaptive sampling and OIDN. At a
 
 **How close are the images?** On these frames NeoBlender used **50.6–51.4% less peak memory**. Measured against the same 512-sample Cycles reference, the new images still have 3–14% higher luma error than Cycles at 128. Scene conversion, shading and filtering all contribute. Cycles loaded a preconverted `.blend`. NeoBlender read the `.nb` source.
 
-**At 12 spp** the new CPU defaults reduced luma error by **21–22%** against the same earlier NeoBlender reference. The cost was 0.17–0.23 s and roughly 230 MiB extra per image. [Compare the gold rim before and after](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/12/old/6/0). With Cycles as the common reference, NeoBlender was closer in Amber and Relay. Cycles was closer in Zephyr.
+**At 12 spp** the new CPU defaults reduced luma error by **21–22%** against the same earlier NeoBlender reference. The cost was 0.17–0.23 s and roughly 230 MiB extra per image. [Compare the gold rim before and after](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/12/old/6/0). With Cycles as the common reference, NeoBlender was closer in Amber and Relay. Cycles was closer in Zephyr. To reduce memory, set `NB_OIDN_QUALITY=fast`. [Compare both filters](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/12/fast/6/1).
 
 | CPU preview · 12 spp cap | NeoBlender | Cycles | Luma error · Neo / Cycles¹ |
 | :-- | --: | --: | --: |
@@ -171,6 +171,8 @@ The DSL took **177–244 code tokens** per answer vs 532–785 with `bpy`. Its g
 
 ### Animation and web delivery
 
+**[Inspect the fan, camera and dials frame by frame](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/shutter/1/3/0)**. Across four 12 spp CPU excerpts, the error in frame-to-frame changes fell **4.8–8.5%** against an independent high-sample reference. All 20 pairs improved at full-frame scale. The silver rim regressed slightly with temporal filtering. [Frame data](docs/benchmarks/2026-12-28/animation-frames.csv)
+
 Export an MP4, GLB and USDA in [one invocation](interop/three/README.md#multiple-outputs). On a scene with 1,036,800 triangles, peak memory fell **41.7%** at 720p. These are [two NeoBlender revisions](https://github.com/realDerekNee/neoblender/compare/13bbe027...45e6d39d), measured on the same M4 Pro.
 
 | Export | Time before → after | Peak MiB before → after |
@@ -180,6 +182,8 @@ Export an MP4, GLB and USDA in [one invocation](interop/three/README.md#multiple
 | 120 frames · animated exposure · 192 × 120 · 2 spp | 18.46 → **2.01 s** | 2,419 → **398** |
 
 Each row is the median of three pairs. The first two sum sampled CLI and encoder memory. The small test isolates export overhead. It uses scene snapshots, adds a preview and measures peak RSS via `wait4`. Its 9.2× result applies only to that workload.
+
+**WebAssembly previews** reduced guided luma error **4.2–7.9%** across six 800 × 600 frames at 12 spp. Median time in single-threaded Node fell **9.8–14.0%** across three scenes. The gzipped module grew by 68.6 KiB. In Chrome, 3 of 12 pairs were slower. [See browser and Node results by scene](docs/benchmarks/2026-12-28/README.md#webassembly-previews)
 
 **Let a reviewer move the camera.** The [web exporter](interop/web/README.md) prepares a Blender scene for a browser viewer. The first view uses baked lighting. After orbiting the camera, the viewer can trace a new image.
 

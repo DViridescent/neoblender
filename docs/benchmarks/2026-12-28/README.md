@@ -1,6 +1,6 @@
-# CPU stills and Python exports on an M4 Pro
+# CPU renders, animation, batch exports and WebAssembly on an M4 Pro
 
-[简体中文](README.zh-CN.md) · [NeoBlender](../../../README.md) · **[Interactive comparison](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en)** · [Run log](metrics.csv) · [Summary](results.json) · [Verification](verify.py)
+[简体中文](README.zh-CN.md) · [NeoBlender](../../../README.md) · **[Interactive comparison](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en)** · [Run log](metrics.csv) · [Summary](results.json) · [Verification](verify.py) · [Motion viewer](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en)
 
 A revised CPU light sampler and a clean-guide denoiser brought the three 12-sample renders **21–22% closer to the previous high-sample reference**. The biggest visible change is on the fan grille. [Zoom into the wire crossing](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/12/old/6/1). In the same scripts-to-GLB workload, the new batch command exported six files in 58.3 ms, including startup.
 
@@ -12,8 +12,9 @@ A revised CPU light sampler and a clean-guide denoiser brought the three 12-samp
 | [`75f38f83`](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) | Matching CPython bytecode, rectangular light selection and CPU still filtering |
 | [`ac1d0132`](https://github.com/realDerekNee/neoblender/commit/ac1d0132c0c857592231acd3921adb87376baa73) | Batched native GLBs and the 17-frame follow-up |
 | [`0ab667da`](https://github.com/realDerekNee/neoblender/commit/0ab667daf44e66ec441daf485217f9d0565fb045) | CPU denoiser scratch for large frames |
+| [`94600a76`](https://github.com/realDerekNee/neoblender/commit/94600a76f900a17b3625ea1de02ebd63072444c1) | WebAssembly compiler settings for the preview renderer |
 
-All timings are local. The machine was a Mac mini M4 Pro, 64 GiB RAM, macOS 27.0.1, arm64, CPython 3.12.11 and Blender 5.3.0 build `02f0899d78e3`. We ran release binaries with four CPU render threads and no resident NeoBlender. The measurements started on December 28, 2026 UTC. They do not cover the GPU, browser or an entire animation.
+All timings are local. The machine was a Mac mini M4 Pro, 64 GiB RAM, macOS 27.0.1, arm64, CPython 3.12.11 and Blender 5.3.0 build `02f0899d78e3`. We ran release binaries with four CPU render threads and no resident NeoBlender. The measurements started on December 28, 2026 UTC. The still and export tests are separate from the motion excerpts and single-worker WebAssembly checks below. These results do not cover GPU rendering.
 
 ## Inspect the renders
 
@@ -112,6 +113,64 @@ Batch mode uses the same native geometry and GLB readback. On Unix the loader fo
 - **First launch matters.** We retained the initial 3,245.74 ms batch in the median. The CLI reported 70.18 ms of work for it. The remaining 11 batches took 53–71 ms. In a separate [six-copy experiment](startup.csv), medians for the first and second batch per fresh copy were 171 and 57 ms. The delay outside the CLI timer has no confirmed cause. A fresh process can benefit from OS caches.
 - [metrics.csv](metrics.csv) contains 247 launched commands and 72 in-process observations including 24 warm-ups. The six-process totals sum the wall times of separate commands within each round. The batch digest list uses the script order in the table. Peak RSS is per process, so it does not sum memory across a process tree.
 
+## Motion, low-memory stills and WebAssembly
+
+### What changes in motion?
+
+**[Play the three versions in sync at up to 6×](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/shutter/1/3/0)** · [Frame pairs](animation-frames.csv) · [Clips and local windows](animation.csv)
+
+| Excerpt | Luma error, old → new | Change error, old → new | Change error reduction |
+| :-- | --: | --: | --: |
+| [Zephyr · half-frame shutter · F34–39](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/shutter/1/3/0) | 3.633 → 3.264 | 4.522 → 4.138 | 8.5% |
+| [Amber · dolly · F20–25](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/dolly/1/3/0) | 3.486 → 3.148 | 4.552 → 4.175 | 8.3% |
+| [Relay · focus pull · F28–33](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/focus/2/3/0) | 2.424 → 2.193 | 1.816 → 1.730 | 4.8% |
+| [Relay · temporal filtering · F46–51](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/temporal/2/6/0) | 2.424 → 2.181 | 1.697 → 1.581 | 6.8% |
+
+Both `a9b60493` and `0ab667da` used the existing movie denoiser, CPU OIDN, 800 × 600, AgX, seed 120 and a 12 spp cap. Zephyr used a 0.5-frame shutter with 12 motion steps. Both builds used CPU temporal filtering for the last excerpt. Each reference used the previous build with an independent seed (51043), a 144 spp cap, High quality, Accurate prefiltering and no temporal filter. All 72 PNGs match the decoded pixels of their lossless RGB movies.
+
+For each pair of frames, subtract the reference's change in luma from the observed change. Pool the squared differences across pixels and all five transitions, then take the square root of the mean. All 20 pairs had lower whole-frame change error. In the temporal excerpt, the silver rim window rose slightly from 2.58 to 2.61. The windows stay fixed as the objects and focus move. The metric includes reference noise, edges, colour and motion differences. Check ghosting visually. Other workloads ran during recording, so this table only compares images.
+
+### When memory is tight
+
+[Compare Fast with the default filter on the grille](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/12/fast/6/1). This [separate run](low-memory.csv) rotates three settings in all six orders. The values show the previous default, the new build with `NB_OIDN_QUALITY=fast`, and the new default, in that order. Each 12 spp still uses the same previous 512 spp reference. Time includes startup and PNG output.
+
+| Scene | Luma error | Peak MiB | Wall time in ms |
+| :-- | --: | --: | --: |
+| Amber | 3.371 → 3.009 → 2.617 | 226 → 227 → 459 | 1,958 → 1,999 → 2,243 |
+| Zephyr | 3.593 → 3.249 → 2.824 | 223 → 224 → 456 | 1,686 → 1,682 → 1,972 |
+| Relay | 2.510 → 2.235 → 1.949 | 228 → 230 → 462 | 1,412 → 1,393 → 1,605 |
+
+Fast keeps the new panel sampling and reduces full-frame error by 9.6–10.9% against the previous build. Local high-frequency outlier rates increase by 0.42, 0.04 and 0.11 percentage points at the white glint, blue reflection and silver dial rim. The new default is cleaner at these edges.
+
+### WebAssembly previews
+
+One worker on the same M4 Pro rendered 800 × 600, AgX table `cube-57-ff0deee5`, seed 120 and five bounces. Each preview accumulated four samples then eight more. The raw and guided images share the same paths. We compared two frames per scene with previous CPU references at 512 and 256 spp, respectively. The guided filter is unchanged. The new panel sampler runs on the CPU in WebAssembly. This test excludes WebGPU.
+
+| Frame | Raw error, old → new | Guided error, old → new |
+| :-- | --: | --: |
+| Amber F20 | 9.631 → 8.153 | 4.208 → 4.009 |
+| Amber F21 | 9.695 → 8.205 | 4.179 → 4.004 |
+| Zephyr F20 | 9.004 → 7.070 | 3.975 → 3.662 |
+| Zephyr F21 | 9.153 → 7.199 | 4.040 → 3.744 |
+| Relay F30 | 11.893 → 9.630 | 3.157 → 3.003 |
+| Relay F31 | 11.854 → 9.606 | 3.138 → 2.989 |
+
+[Frame scores and RGBA hashes](wasm.csv) were measured with Node 24.3.0. Full-frame error fell by 15.3–21.5% raw and 4.2–7.9% with guided filtering. The local guided outlier rate on Zephyr’s gold rim rose by 0.13 percentage points at F21.
+
+#### Time to a 12-sample preview
+
+The [first timing pass](wasm-time.csv) showed a 0.9–3.2% slowdown from `a9b60493` to `7df3726b` with the new sampler. We then changed the renderer alone from optimization level `s` to `3` in the full `wasm-release` build. The table compares `a9b60493` with [`94600a76`](https://github.com/realDerekNee/neoblender/commit/94600a76f900a17b3625ea1de02ebd63072444c1). Each value is the median of four warm runs. Times include tracing, one final guided pass and RGBA output. They exclude loading, scene evaluation, preview setup, hashing and painting.
+
+| Scene | [Node 24.3.0](wasm-paired.csv) · seconds | Node reduction | [Chrome 159, one worker](wasm-chrome.csv) · seconds |
+| :-- | --: | --: | --: |
+| Amber F20 | 18.80 → 16.57 | 11.9% | 18.17 → 14.82 |
+| Zephyr F20 | 13.82 → 12.47 | 9.8% | 12.54 → 12.30 |
+| Relay F30 | 12.44 → 10.70 | 14.0% | 14.22 → 10.36 |
+
+Node reversed the order of the builds at every sample. All 12 pairs were faster. Chrome alternated whole previews using four samples then eight more. Other jobs were active. The new Amber took 13.95–25.43 seconds and lost one pair. Zephyr lost two. The scheduling differs and browser times varied too much to infer a general browser speedup. All 48 raw and guided hashes per run set matched their build’s quality checks. Changing only the compiler setting also preserved all 184,320 pixels across six scenes.
+
+Built with Rust 1.96.0, wasm-bindgen 0.2.130 and Binaryen 134 (`wasm-opt -Oz`). The full .wasm grew from 3,389,336 to 3,614,131 bytes. Compressed with `gzip -n -9`, it grew from 1,308,005 to 1,378,206 bytes, an extra 68.6 KiB (5.37%) for the module alone. Use `PROFILE=wasm-min` when size matters most. After [isolating the compact profile](https://github.com/realDerekNee/neoblender/commit/33d81274f4a6645ef178e171e1c026818704453b), `wasm-min` matched `7df3726b` byte for byte with this toolchain and compressed to 1,165,724 bytes.
+
 ## Reproduce
 
 Keep the two dated benchmark directories together. Verification by hash uses Python 3. Add NumPy, Pillow and SciPy for the image measurements. The static [comparison](compare.html) works offline if you open its HTML from the local clone. [The previous comparison](../2026-12-27/README.md) includes the earlier sample sweep and the Blender scene preparation commands. All Cycles and previous-build test images reused here matched the archived decoded RGB in fresh runs. The Cycles reference images come from that archive.
@@ -147,4 +206,23 @@ NEOBLENDER_BLENDER_MODE=oneshot neoblender eval "$scene" --device cpu --frame 20
 for cap in 12 128 512; do
   time "${blend[@]}" "$out/shot.blend" --python-exit-code 1 --python "$tool" -- render "$name" "$out" "$cap"
 done
+```
+
+For a movie, keep the CPU environment above and use FFmpeg with libx264rgb. To render the independent reference on the previous build, set the seed to 51043, the sample cap to 144, and `NB_DENOISER=quality`. The table gives the ranges and switches for the other excerpts.
+
+```bash
+NB_VIDEO_RGB=1 neoblender eval examples/optics/zephyr-motion.nb --device cpu \
+  -W 800 -H 600 --seed 120 -s 12 --shutter 0.5 --motion-steps 12 \
+  --mp4-pathtrace --mp4-range 34:39 --mp4 "$out/zephyr.mp4" --json
+ffmpeg -v error -i "$out/zephyr.mp4" -pix_fmt rgb24 -f rawvideo pipe:1 | shasum -a 256
+```
+
+The [motion viewer](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en) links each PNG. Save the 72 originals with their original names in one directory and add `--motion-dir /path/to/frames` to the verification command to recompute both motion metrics.
+
+Build once in each checkout. The [preview runner](../../../bench/wasm_preview_ab.mjs) takes two built npm directories. Use `--identical` when checking the compiler settings alone to verify both raw and guided bytes. For the full comparison against `a9b60493`, omit that flag to check only repeatability within each version. Use `--quick` for a smoke test at 192 × 144.
+
+```bash
+npm/scripts/build-wasm.sh
+NB_AGX_LUT=/path/to/AgX_Base_sRGB.cube \
+  node bench/wasm_preview_ab.mjs /path/to/7df3726b/npm ./npm --identical > "$out/preview.csv"
 ```

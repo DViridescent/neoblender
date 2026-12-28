@@ -1,6 +1,6 @@
-# M4 Pro 上的 CPU 静帧和 Python 导出实测
+# M4 Pro 实测 · CPU 画质、动画、批量导出和 Web 预览
 
-[English](README.md) · [返回 NeoBlender](../../../README.zh-CN.md) · **[在线比较原图](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh)** · [逐次计时](metrics.csv) · [汇总](results.json) · [复算](verify.py)
+[English](README.md) · [返回 NeoBlender](../../../README.zh-CN.md) · **[在线比较原图](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh)** · [逐次计时](metrics.csv) · [汇总](results.json) · [复算](verify.py) · [动画逐帧对比](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh)
 
 改进矩形灯采样和 CPU 静帧降噪后，三幅图在 12 采样下相对同一张旧版高采样参考图的亮度误差降低 **21%–22%**。[放大风扇网罩交叉处](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/old/6/1) 可以直接观察变化。六个 Python 脚本用新批量命令导出六份 GLB，连启动的中位用时为 58.3 毫秒。
 
@@ -12,8 +12,9 @@
 | [`75f38f83`](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) | CPython 适配器字节码、矩形灯采样、CPU 静帧降噪 |
 | [`ac1d0132`](https://github.com/realDerekNee/neoblender/commit/ac1d0132c0c857592231acd3921adb87376baa73) | 批量导出原生 GLB，另测 17 个画面 |
 | [`0ab667da`](https://github.com/realDerekNee/neoblender/commit/0ab667daf44e66ec441daf485217f9d0565fb045) | 大图 CPU 降噪内存控制 |
+| [`94600a76`](https://github.com/realDerekNee/neoblender/commit/94600a76f900a17b3625ea1de02ebd63072444c1) | WebAssembly 预览渲染器编译优化 |
 
-测试于 2026 年 12 月 28 日 UTC 开始，在一台 Mac mini M4 Pro 上进行，64 GiB 内存、macOS 27.0.1、arm64、CPython 3.12.11、Blender 5.3.0（`02f0899d78e3`）。采用 release 构建，四个 CPU 渲染线程，关闭 NeoBlender 常驻进程。本次数据只覆盖本机静帧和导出，显卡、浏览器和整段动画需要单独评估。
+测试于 2026 年 12 月 28 日 UTC 开始，在一台 Mac mini M4 Pro 上进行，64 GiB 内存、macOS 27.0.1、arm64、CPython 3.12.11、Blender 5.3.0（`02f0899d78e3`）。采用 release 构建，四个 CPU 渲染线程，关闭 NeoBlender 常驻进程。前三组测量针对本地静帧和导出。后文单独比较动画片段和单线程 WebAssembly。所有数据均不覆盖 GPU 渲染。
 
 ## 查看原图
 
@@ -112,6 +113,64 @@
 - **首次启动有波动。** 第一批耗时 3,245.74 毫秒，已计入统计，CLI 内部只记录了 70.18 毫秒。后 11 次耗时为 53–71 毫秒。另取[六份新复制的可执行文件](startup.csv)，各自首次和第二次批量运行的中位数为 171 和 57 毫秒。CLI 计时之外的延迟原因尚未确认。新进程也可能命中操作系统缓存。
 - [metrics.csv](metrics.csv) 含 247 条命令和 72 次进程内观测，后者包含 24 次热身。六次单独运行的时间按轮次求和。批量输出的文件摘要按上表顺序排列。峰值 RSS 是单个进程的统计，不代表整棵进程树的合计。
 
+## 动画、轻量档与 Web 预览
+
+### 运动中的细节
+
+**[三栏同步播放，放大到 6×](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh/shutter/1/3/0)** · [逐帧明细](animation-frames.csv) · [各段与局部窗口](animation.csv)
+
+| 片段 | 亮度误差 · 旧 → 新 | 帧间误差 · 旧 → 新 | 帧间降幅 |
+| :-- | --: | --: | --: |
+| [风扇 · 半帧快门 · F34–39](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh/shutter/1/3/0) | 3.633 → 3.264 | 4.522 → 4.138 | 8.5% |
+| [相机 · 推镜 · F20–25](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh/dolly/1/3/0) | 3.486 → 3.148 | 4.552 → 4.175 | 8.3% |
+| [旋钮 · 拉焦 · F28–33](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh/focus/2/3/0) | 2.424 → 2.193 | 1.816 → 1.730 | 4.8% |
+| [旋钮 · 时域滤波 · F46–51](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh/temporal/2/6/0) | 2.424 → 2.181 | 1.697 → 1.581 | 6.8% |
+
+旧版 `a9b60493` 和新版 `0ab667da` 在 800 × 600 下使用 CPU OIDN、AgX、种子 120 和 12 采样上限。两版都使用原有的动画降噪路径。风扇采用 0.5 帧快门和 12 个运动步。最后一段两版都开启 CPU 时域滤波。每段的参考由旧版独立渲染，种子 51043，采样上限 144，High 加 Accurate，关闭时域滤波。逐帧解码无损 RGB 视频，核对全部 72 张原图的像素。
+
+帧间误差以相邻两帧的亮度变化减去参考片对应的变化，对五对图的全部像素取均方根。20 对画面的整帧指标均下降。时域滤波片段里，银色旋钮上沿窗口从 2.58 微升到 2.61。局部窗口位置固定，物体和焦点会移动。这个指标受参考噪声、边缘、色差和运动影响，不能单独判断拖影。录制阶段还有其他工作负载，表中只比较画面。
+
+### 内存紧张时
+
+[放大网罩，对比轻量和默认档](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/fast/6/1)。下表是[单独一组轮换复测](low-memory.csv)。三列分别是旧版默认、新版设置 `NB_OIDN_QUALITY=fast`、新版默认。每项六次。固定同一张旧版 512 参考图，追踪 12 采样静帧，单独计时含进程启动和写盘。
+
+| 场景 | 亮度误差 | 峰值 MiB | 耗时 ms |
+| :-- | --: | --: | --: |
+| Amber | 3.371 → 3.009 → 2.617 | 226 → 227 → 459 | 1,958 → 1,999 → 2,243 |
+| Zephyr | 3.593 → 3.249 → 2.824 | 223 → 224 → 456 | 1,686 → 1,682 → 1,972 |
+| Relay | 2.510 → 2.235 → 1.949 | 228 → 230 → 462 | 1,412 → 1,393 → 1,605 |
+
+轻量档保留新的矩形灯采样，整图误差比旧版低 9.6%–10.9%，但相机白反光、蓝反光和银色旋钮上沿的局部高频异常率分别上升 0.42、0.04 和 0.11 个百分点。要看细金属边，优先用新版默认档。
+
+### WebAssembly 预览
+
+同一台 M4 Pro，单个工作线程。800 × 600，AgX 表 `cube-57-ff0deee5`、种子 120、5 次反弹，先累积 4 再加 8 采样。每帧只追踪一次，分别读取原始和 guided 画面。三景各取两帧，第一帧和后续帧分别对照旧版 CPU 512 与 256 参考。Web 预览沿用原有的降噪算法，改进来自矩形灯采样。此处没有使用 WebGPU。
+
+| 画面 | 原始误差 · 旧 → 新 | guided 误差 · 旧 → 新 |
+| :-- | --: | --: |
+| Amber F20 | 9.631 → 8.153 | 4.208 → 4.009 |
+| Amber F21 | 9.695 → 8.205 | 4.179 → 4.004 |
+| Zephyr F20 | 9.004 → 7.070 | 3.975 → 3.662 |
+| Zephyr F21 | 9.153 → 7.199 | 4.040 → 3.744 |
+| Relay F30 | 11.893 → 9.630 | 3.157 → 3.003 |
+| Relay F31 | 11.854 → 9.606 | 3.138 → 2.989 |
+
+[逐帧数据与 RGBA 摘要](wasm.csv)用 Node 24.3.0 测得。整帧误差分别降低 15.3%–21.5% 和 4.2%–7.9%。局部仍有例外。F21 风扇金圈的 guided 异常率上升 0.13 个百分点。
+
+#### 12 采样预览耗时
+
+[第一轮计时](wasm-time.csv)发现，只有采样改进时，`7df3726b` 比 `a9b60493` 多花 0.9%–3.2% 时间。随后在完整的 `wasm-release` 中单独把渲染器的编译优化从 `s` 提到 `3`。下表比较 `a9b60493` 与 [`94600a76`](https://github.com/realDerekNee/neoblender/commit/94600a76f900a17b3625ea1de02ebd63072444c1)。预热后每版每景测四次，取中位数。每次计时包含路径追踪、最后一次 guided 降噪及 RGBA 输出，排除加载、场景解析、预览初始化、哈希和绘制。
+
+| 场景 | [Node 24.3.0](wasm-paired.csv) · 秒 | Node 降幅 | [Chrome 159 单个 Worker](wasm-chrome.csv) · 秒 |
+| :-- | --: | --: | --: |
+| Amber F20 | 18.80 → 16.57 | 11.9% | 18.17 → 14.82 |
+| Zephyr F20 | 13.82 → 12.47 | 9.8% | 12.54 → 12.30 |
+| Relay F30 | 12.44 → 10.70 | 14.0% | 14.22 → 10.36 |
+
+Node 在每次采样后交换两个版本的执行顺序，12 对都缩短了时间。Chrome 以整帧轮换，每帧分 4 + 8 采样，有其他任务同时运行。新版 Amber 在 13.95–25.43 秒之间，有一对变慢，Zephyr 有两对变慢。两组的调度不同，浏览器实测波动较大，不能据此承诺固定加速。每组 48 个原始和 guided 像素摘要都与各自版本的画质测试吻合。单独切换编译设置，六景共 184,320 像素也完全一致。
+
+使用 Rust 1.96.0、wasm-bindgen 0.2.130 和 Binaryen 134 的 `wasm-opt -Oz`。完整的 .wasm 从 3,389,336 增至 3,614,131 字节，`gzip -n -9` 压缩后从 1,308,005 增至 1,378,206 字节，多 68.6 KiB（5.37%）。只计模块本身。需要小体积时可设 `PROFILE=wasm-min`。 将精简版编译设置[独立出来](https://github.com/realDerekNee/neoblender/commit/33d81274f4a6645ef178e171e1c026818704453b)后，同一工具链下的 `wasm-min` 与 `7df3726b` 逐字节相同，压缩后 1,165,724 字节。
+
 ## 复测
 
 请保留相邻的两个日期目录。校验文件只需 Python 3，复算画面另需 NumPy、Pillow 和 SciPy。本地克隆后用浏览器打开[对照页](compare.html)即可离线查看。[上轮说明](../2026-12-27/README.zh-CN.md)里有更多采样档位和 Blender 场景准备命令。沿用的 Cycles 和旧版测试图都已重跑并确认解码后的 RGB 相同，Cycles 参考图来自上轮存档。
@@ -147,4 +206,23 @@ NEOBLENDER_BLENDER_MODE=oneshot neoblender eval "$scene" --device cpu --frame 20
 for cap in 12 128 512; do
   time "${blend[@]}" "$out/shot.blend" --python-exit-code 1 --python "$tool" -- render "$name" "$out" "$cap"
 done
+```
+
+复测动画前先按上述命令设置 CPU 环境。请使用支持 libx264rgb 的 FFmpeg。在旧版上将种子改为 51043、采样上限改为 144，设置 `NB_DENOISER=quality`，可以生成独立参考。其他片段的范围和开关见上表。
+
+```bash
+NB_VIDEO_RGB=1 neoblender eval examples/optics/zephyr-motion.nb --device cpu \
+  -W 800 -H 600 --seed 120 -s 12 --shutter 0.5 --motion-steps 12 \
+  --mp4-pathtrace --mp4-range 34:39 --mp4 "$out/zephyr.mp4" --json
+ffmpeg -v error -i "$out/zephyr.mp4" -pix_fmt rgb24 -f rawvideo pipe:1 | shasum -a 256
+```
+
+可在[动画页](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh)逐帧打开 PNG。将 72 张原图按原名放在同一目录后，在校验命令上加 `--motion-dir /path/to/frames` 可以重新计算两种动画误差。
+
+在两个检出目录各运行一次构建命令。新的[预览计时脚本](../../../bench/wasm_preview_ab.mjs)接受两个构建好的 npm 目录。只比较编译设置时用 `--identical` 逐字节检查原始和 guided 输出。换成 `a9b60493` 测整轮变化时去掉此选项，保留每版内的重复性检查。用 `--quick` 可缩小到 192 × 144 进行冒烟测试。
+
+```bash
+npm/scripts/build-wasm.sh
+NB_AGX_LUT=/path/to/AgX_Base_sRGB.cube \
+  node bench/wasm_preview_ab.mjs /path/to/7df3726b/npm ./npm --identical > "$out/preview.csv"
 ```

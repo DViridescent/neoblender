@@ -114,7 +114,7 @@ def pixels(scene, info, records):
         digest = hashlib.sha256(rgb.tobytes()).hexdigest()
         check(row["rgb_sha256"] == digest, name)
         engine, cap = name.split("-")
-        if cap != "512":
+        if cap != "512" and engine != "fast":
             prefix = f"still/{scene}/{cap}/{engine}/"
             for key, item in records.items():
                 if key.startswith(prefix):
@@ -126,7 +126,7 @@ def pixels(scene, info, records):
         if cap == "512":
             continue
         row = info["images"][name]
-        for ref, target in (("own", engine), ("fixed", "old"), ("common", "cycles")):
+        for ref, target in (("own", "neo" if engine == "fast" else engine), ("fixed", "old"), ("common", "cycles")):
             delta = img - images[target + "-512"]
             near(rmse(delta), row[ref])
             high = np.abs(delta - gaussian_filter(delta, 1, mode="reflect", truncate=3))
@@ -135,11 +135,128 @@ def pixels(scene, info, records):
                 near(float(100 * np.mean(high[y:end_y, x:end_x] > 10)), details[region])
 
 
-def extras(report, records):
+def check_preview_runs(log, trials, preview):
+    check(len(trials) == 24, log)
+    labels = {"a9b60493": "before", "7df3726b": "after"} if log == "wasm-time.csv" else {
+        "before": "before", "after": "after"
+    }
+    for scene in SCENES:
+        frame = "30" if scene == "relay" else "20"
+        for name, version in labels.items():
+            rows = [r for r in trials if r["scene"] == scene and r["version"] == name]
+            expected = {r["mode"]: r["rgba_sha"] for r in preview if r["scene"] == scene
+                        and r["version"] == version and r["frame"] == frame}
+            check(sorted(int(r["round"]) for r in rows) == list(range(4)), (log, scene))
+            check(sorted(r["place"] for r in rows) == ["0", "0", "1", "1"], (log, "order"))
+            for row in rows:
+                check(row["frame"] == frame and row["samples"] == "12", (log, "settings"))
+                check(row["rgba_sha256"] == expected["guided"], (log, scene, version, "guided"))
+                if log != "wasm-time.csv":
+                    check(row["raw_sha256"] == expected["raw"], (log, scene, version, "raw"))
+                for field in ("trace_ms", "display_ms"):
+                    ms = float(row[field])
+                    check(math.isfinite(ms) and ms > 0, (log, field))
+
+
+def follow_up(report, table, motion_dir):
+    """Cross-check the additional runs independently of the original timing table."""
+    low = table("low-memory.csv")
+    films = table("animation.csv")
+    frames = table("animation-frames.csv")
+    preview = table("wasm.csv")
+    check([len(t) for t in (low, films, frames, preview)] == [54, 8, 48, 24], "follow-up count")
+
+    def number(v):
+        x = float(v)
+        check(math.isfinite(x) and x > 0, v)
+        return x
+
+    def close(a, b):
+        check(abs(float(a) - float(b)) < 1e-5, (a, b))
+
+    def pooled(values):
+        return math.sqrt(sum(number(x) ** 2 for x in values) / len(values))
+
+    adjacent = {Path(r["source"]).stem.split("-")[0]: r["reference_sha256"]
+                for r in table("validation.csv") if r["group"] == "adjacent"}
+    for scene in SCENES:
+        images = report["frames"][scene]["images"]
+        for mode, name in (("old", "old-12"), ("fast", "fast-12"), ("auto", "neo-12")):
+            runs = [r for r in low if r["scene"] == scene and r["mode"] == mode]
+            check(sorted(int(r["trial"]) for r in runs) == list(range(1, 7)), (scene, mode))
+            check(len({r["sha256"] for r in runs}) == 1, "repeated still")
+            check(runs[0]["sha256"] == images[name]["sha256"], name)
+            close(runs[0]["fixed_rmse"], images[name]["fixed"])
+            if mode != "old":
+                summary = report["profiles"][scene]["fast" if mode == "fast" else "neo"]
+                close(median(float(r["wall_ms"]) for r in runs), summary["ms"])
+                close(median(float(r["peak_mib"]) for r in runs), summary["mib"])
+            for field in ("wall_ms", "peak_mib", "fixed_rmse"):
+                for row in runs:
+                    number(row[field])
+        frame = 30 if scene == "relay" else 20
+        for source in ("before", "after"):
+            for i, key in enumerate((images["old-512"]["sha256"], adjacent[scene])):
+                pair = [r for r in preview if r["scene"] == scene and r["version"] == source
+                        and int(r["frame"]) == frame + i]
+                check(sorted(r["mode"] for r in pair) == ["guided", "raw"], (scene, source, i))
+                check(all(r["ref_sha"] == key and r["samples"] == "12" for r in pair), "Web reference")
+                for r in pair:
+                    number(r["luma"])
+
+    for log in ("wasm-time.csv", "wasm-chrome.csv", "wasm-paired.csv"):
+        check_preview_runs(log, table(log), preview)
+
+    check({r["clip"] for r in films} == {"shutter", "dolly", "focus", "temporal"}, "clips")
+    check({r["version"] for r in films} == {"before", "after"}, "versions")
+    check(len({(r["clip"], r["version"]) for r in films}) == len(films), "duplicate clip")
+    refs = {}
+    for film in films:
+        kind, version = film["clip"], film["version"]
+        sequence = sorted([r for r in frames if r["clip"] == kind and r["version"] == version],
+                          key=lambda r: int(r["frame"]))
+        check(len(sequence) == 6 and not sequence[0]["change_from_previous"], (kind, version))
+        check([int(r["frame"]) for r in sequence] == list(range(int(film["first"]), int(film["last"]) + 1)), kind)
+        close(pooled([r["luma_rmse"] for r in sequence]), film["luma"])
+        close(pooled([r["change_from_previous"] for r in sequence[1:]]), film["change_rmse"])
+        for i, row in enumerate(sequence):
+            check(refs.setdefault((kind, i), row["reference_sha"]) == row["reference_sha"], "changed reference")
+        if motion_dir:
+            verify_sequence(sequence, motion_dir)
+
+
+def verify_sequence(sequence, folder):
+    import numpy as np
+    from PIL import Image
+
+    def luma(path, digest):
+        check(hashlib.sha256(path.read_bytes()).hexdigest() == digest, path)
+        with Image.open(path) as png:
+            check(png.size == (800, 600), path)
+            rgb = np.asarray(png.convert("RGB"), dtype=np.float32)
+        return 0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2]
+
+    def verify_error(errors, recorded):
+        check(abs(np.sqrt(np.mean(errors ** 2, dtype=np.float64)) - float(recorded)) < 1e-5, recorded)
+
+    previous = None
+    for index, row in enumerate(sequence):
+        clip = row["clip"]
+        version = {"before": "base", "after": "bounded"}[row["version"]]
+        error = (luma(folder / f"{clip}-{version}-{index}.png", row["png_sha"])
+                 - luma(folder / f"{clip}-ref-{index}.png", row["reference_sha"]))
+        verify_error(error, row["luma_rmse"])
+        if previous is not None:
+            verify_error(error - previous, row["change_from_previous"])
+        previous = error
+
+
+def extras(report, records, motion_dir):
     def table(name):
         with (ROOT / name).open(encoding="utf-8", newline="") as src:
             return list(csv.DictReader(src))
 
+    follow_up(report, table, motion_dir)
     holdouts = table("validation.csv")
     check(len(holdouts) == 17, "validation frames")
     for row in holdouts:
@@ -167,6 +284,7 @@ def extras(report, records):
     page = (ROOT / "compare.html").read_text(encoding="utf-8")
     data = json.loads(page.split("const report = ", 1)[1].split(";\n", 1)[0])
     check(data["timings"] == report["timings"], "comparison timings")
+    check(data["profiles"] == report["profiles"], "Fast timings")
     for name, info in report["frames"].items():
         subset = data["frames"][name]
         check(subset["regions"] == info["regions"], name)
@@ -178,14 +296,16 @@ def extras(report, records):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pixels", action="store_true", help="Also check luminance errors with NumPy, Pillow and SciPy")
+    parser.add_argument("--motion-dir", type=Path, help="Recompute the 72-frame comparison from its PNG directory")
     args = parser.parse_args()
     report = json.loads((ROOT / "results.json").read_text(encoding="utf-8"))
     records = load_records()
     check(report["timings"] == summarize(records), "timing summary mismatch")
-    extras(report, records)
+    extras(report, records, args.motion_dir)
     for scene in SCENES:
         data = report["frames"][scene]
-        check(set(data["images"]) == {f"{e}-{s}" for e in ("old", "neo", "cycles") for s in (12, 128, 512)}, scene)
+        expected = {f"{e}-{s}" for e in ("old", "neo", "cycles") for s in (12, 128, 512)}
+        check(set(data["images"]) == expected | {"fast-12"}, scene)
         for row in data["images"].values():
             check(hashlib.sha256((ROOT / row["path"]).read_bytes()).hexdigest() == row["sha256"], row["path"])
         if args.pixels:
@@ -197,7 +317,12 @@ def main():
     for i in range(12):
         digests = records[f"pack/{i}"]["file_sha256"].split("|")
         check(digests == [report["glb_sha256"][s] for s in SCRIPTS], "batch output")
-    print(f"Verified {len(records)} rows, 27 PNGs and six native GLB digests" + (" including pixel metrics" if args.pixels else ""))
+    parts = [f"{len(records)} primary rows", "30 PNGs", "six GLB digests", "follow-up tables"]
+    if args.pixels:
+        parts.append("still-image metrics")
+    if args.motion_dir:
+        parts.append("72 motion PNGs with frame and transition metrics")
+    print("Verified " + ", ".join(parts))
 
 
 if __name__ == "__main__":

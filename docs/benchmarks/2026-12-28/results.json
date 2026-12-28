@@ -166,6 +166,26 @@
      "path": "../2026-12-27/images/amber-cr.png",
      "sha256": "e02206b9c125b0948a4dc27c616cad97669a1f47428daa04743b7f1a3441a801",
      "rgb_sha256": "52db6d0852d4f4f71e2e571fe9317b71aed68e615e49ccb00de3c39ab20c6c80"
+    },
+    "fast-12": {
+     "path": "images/amber-fast.png",
+     "fixed": 3.008860071370994,
+     "fixed_details": {
+      "white": 5.185185185185185,
+      "blue": 1.7115960633290546
+     },
+     "own": 3.001962410971951,
+     "details": {
+      "white": 5.502645502645502,
+      "blue": 1.7115960633290546
+     },
+     "common": 3.090959810283453,
+     "common_details": {
+      "white": 4.338624338624339,
+      "blue": 2.267864783910997
+     },
+     "sha256": "5dc891ef0de42797025996a60009c61144eb90d631d74c12114f7420e58e41ab",
+     "rgb_sha256": "cf2394b1b74161fce9af0ba0caee4896d84d618868192e1f1f99717164667bfe"
     }
    }
   },
@@ -320,6 +340,26 @@
      "path": "../2026-12-27/images/zephyr-cr.png",
      "sha256": "ec486d6005f9ffa24aea03074fa7f7c4347b0011a311563a424d81665106218b",
      "rgb_sha256": "e858dbb749c310a3d3089a498566fa3ab99b8f9130661cfbfa003820cfdac3ce"
+    },
+    "fast-12": {
+     "path": "images/zephyr-fast.png",
+     "fixed": 3.2493979576033345,
+     "fixed_details": {
+      "inner": 16.101694915254235,
+      "wires": 9.146198830409356
+     },
+     "own": 3.218962815508688,
+     "details": {
+      "inner": 15.90612777053455,
+      "wires": 9.169590643274853
+     },
+     "common": 3.487636650256082,
+     "common_details": {
+      "inner": 17.144719687092568,
+      "wires": 9.05263157894737
+     },
+     "sha256": "d81e9e21e17d963f9165434d7f7d4653ea776bccb78956b899c75eb543d3de72",
+     "rgb_sha256": "0ff139bce542f8611e53b7983e3729296bc44f5b6a9967ca7af7cb6e77236ae0"
     }
    }
   },
@@ -474,6 +514,26 @@
      "path": "../2026-12-27/images/relay-cr.png",
      "sha256": "bb9ec580357e2b6a6f182654ad0addda5b587559dccafd715c0f751383b4fbcb",
      "rgb_sha256": "c6119733b62c5d8cf70e692664e75f85a307d9e74fde4c8e0a32b91560b8759f"
+    },
+    "fast-12": {
+     "path": "images/relay-fast.png",
+     "fixed": 2.23532893872034,
+     "fixed_details": {
+      "crest": 1.0793308148947653,
+      "flutes": 0.0
+     },
+     "own": 2.22188887301813,
+     "details": {
+      "crest": 1.0793308148947653,
+      "flutes": 0.0
+     },
+     "common": 2.286770591156836,
+     "common_details": {
+      "crest": 1.1872638963842417,
+      "flutes": 0.0
+     },
+     "sha256": "6d1909a800c1deede4663ddbdd2a62ae2154af2230a61179237c17eac553abb1",
+     "rgb_sha256": "b4b3d0f301df856fa5614f8ee82bce17ae9ae7400160ca358596b61e6471e911"
     }
    }
   }
@@ -939,5 +999,38 @@
   "reference_seed": 51043,
   "reference_neo": "adaptive at 512 spp",
   "reference_cycles": "fixed 512 spp"
+ },
+ "fast_commit": "0ab667daf44e66ec441daf485217f9d0565fb045",
+ "profiles": {
+  "amber": {
+   "fast": {
+    "ms": 1999.04675,
+    "mib": 227.320312
+   },
+   "neo": {
+    "ms": 2243.140374,
+    "mib": 459.03125
+   }
+  },
+  "zephyr": {
+   "fast": {
+    "ms": 1681.909334,
+    "mib": 224.335938
+   },
+   "neo": {
+    "ms": 1971.980708,
+    "mib": 456.453125
+   }
+  },
+  "relay": {
+   "fast": {
+    "ms": 1393.384479,
+    "mib": 229.710938
+   },
+   "neo": {
+    "ms": 1605.441584,
+    "mib": 462.5
+   }
+  }
  }
 }

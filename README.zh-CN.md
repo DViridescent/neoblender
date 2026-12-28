@@ -93,9 +93,9 @@ neoblender bpy examples/05_bpy_compat.py --native-only --json --out out/part.glb
 
 ## 跑分
 
-**[在线对比三景，支持 1×、3× 和 6× 放大](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh)** · [测法和 27 张原图](docs/benchmarks/2026-12-28/README.zh-CN.md) · [逐次计时](docs/benchmarks/2026-12-28/metrics.csv) · [复算脚本](docs/benchmarks/2026-12-28/verify.py)
+**[在线对比三景，支持 1×、3× 和 6× 放大](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh)** · [测法和 30 张原图](docs/benchmarks/2026-12-28/README.zh-CN.md) · [逐次计时](docs/benchmarks/2026-12-28/metrics.csv) · [复算脚本](docs/benchmarks/2026-12-28/verify.py)
 
-NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) 与 Blender 5.3.0 在同一台 Mac mini M4 Pro（64 GiB）上运行。除标注常驻的项目外，计时均包含启动、读入和输出。速度比按耗时中位数计算。
+NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83d8a037f7345d0d5b2fa4acdd7f698d93) 与 Blender 5.3.0 在同一台 Mac mini M4 Pro（64 GiB）上运行。下方静帧计时包含启动、读入和输出。速度比按耗时中位数计算。
 
 ### CPU 渲染
 
@@ -122,7 +122,7 @@ NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83
 
 **画面差多少？** NeoBlender 的峰值内存比 Cycles 低 **50.6%–51.4%**。统一用 Cycles 512 采样图作参考，128 采样下 NeoBlender 的亮度误差仍高 3%–14%。场景转换、材质和滤波都会影响结果。Cycles 读取预先转换的 `.blend`，NeoBlender 读取 `.nb` 源文件。
 
-**采样上限为 12 时**，两版共用旧版 NeoBlender 的高采样参考图，新版 CPU 默认设置把整图亮度误差降低了 **21%–22%**，每张图多用 0.17–0.23 秒和约 230 MiB 内存。[放大对比风扇金圈](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/old/6/0)。改用同一张 Cycles 参考图，NeoBlender 在相机和旋钮上更接近参考，Cycles 在风扇上更接近。
+**采样上限为 12 时**，两版共用旧版 NeoBlender 的高采样参考图，新版 CPU 默认设置把整图亮度误差降低了 **21%–22%**，每张图多用 0.17–0.23 秒和约 230 MiB 内存。[放大对比风扇金圈](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/old/6/0)。改用同一张 Cycles 参考图，NeoBlender 在相机和旋钮上更接近参考，Cycles 在风扇上更接近。 内存紧张时可用 `NB_OIDN_QUALITY=fast`，[切换对比轻量档](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/fast/6/1)。
 
 | CPU 预览 · 上限 12 spp | NeoBlender | Cycles | 亮度误差 · Neo / Cycles¹ |
 | :-- | --: | --: | --: |
@@ -171,6 +171,8 @@ neoblender bpy --batch models docs/benchmarks/2026-12-27/inputs/*.py --json
 
 ### 动画和网页交付
 
+**[逐帧对比风扇、相机和旋钮](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh/shutter/1/3/0)**。在这四段 12 采样 CPU 短片里，相对独立高采样参考的帧间误差降低了 **4.8%–8.5%**。20 对相邻帧的整图指标全部改善，开启时域滤波的银边局部略差。[逐帧读数](docs/benchmarks/2026-12-28/animation-frames.csv)
+
 用[一次调用](interop/three/README.md#multiple-outputs)交付 MP4、GLB 和 USDA。一个包含 1,036,800 个三角形的场景输出 720p 视频时，峰值内存降低 **41.7%**。这里对照的是同一台 M4 Pro 上的[两个 NeoBlender 版本](https://github.com/realDerekNee/neoblender/compare/13bbe027...45e6d39d)。
 
 | 导出任务 | 耗时，旧版 → 新版 | 峰值内存，MiB |
@@ -180,6 +182,8 @@ neoblender bpy --batch models docs/benchmarks/2026-12-27/inputs/*.py --json
 | 120 帧 · 逐帧曝光 · 192 × 120 · 2 spp | 18.46 → **2.01 秒** | 2,419 → **398** |
 
 每行取三组对测的中位数。前两项同时采样命令行和编码进程，估算合计峰值。低分辨率组用于观察导出开销，使用场景快照，另带一张预览图，用 `wait4` 测峰值。9.2 倍只适用于这一项。
+
+**WebAssembly 预览**在六帧 800 × 600 图上，12 采样的 guided 亮度误差降低 **4.2%–7.9%**。Node 单线程三景的中位耗时缩短 **9.8%–14.0%**，gzip 压缩后模块多 68.6 KiB。Chrome 的 12 组对测有 3 组变慢。[查看浏览器和 Node 的各景结果](docs/benchmarks/2026-12-28/README.zh-CN.md#webassembly-预览)
 
 **让看图的人也能转动镜头。** [网页导出工具](interop/web/README.md)把 Blender 场景转换成浏览器查看器能加载的资源。先用烘焙好的照明显示首帧，转动镜头后再用路径追踪出图。
 
