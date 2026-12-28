@@ -1414,7 +1414,7 @@ mod tests {
     #[cfg(feature = "cuda")]
     #[test]
     fn cuda_matches_cpu_finite_emitter_reflections() {
-        if crate::gpu_device_name().is_none() {
+        if !crate::cuda_pt::available() {
             return;
         }
         let mut scene = build_rich_test_scene();
@@ -1481,6 +1481,43 @@ mod tests {
             eprintln!("{name} reflection: {count} pixels, MAE {mae:.3}");
             assert!(mae < 4.0, "{name} reflection MAE {mae:.3}");
         }
+    }
+
+    // OptiX borrows the previous wavefront's buffers. Exercise a one-sample
+    // batch (smallest path planes), repeated scratch use, growth and a return
+    // to the old resolution after a display-only render overwrites the slots.
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn cuda_reuses_filter_workspace_across_batch_and_resolution_changes() {
+        if !crate::cuda_pt::available() {
+            return;
+        }
+        let scene = build_rich_test_scene();
+        let frame = evaluate_static(&scene, 0., &BTreeMap::new());
+        let render = |width, height, samples, denoise| {
+            let opts = PathTraceOptions {
+                width,
+                height,
+                samples,
+                denoise,
+                seed: 21,
+                device: RenderDevice::Gpu,
+                ..Default::default()
+            };
+            let (image, stats) = render_pathtrace_gpu_only(&scene, &frame, &opts).unwrap();
+            assert_eq!(stats.device, "optix");
+            if neoblender_ir::envvar::var("DENOISER").is_err() {
+                assert_eq!(stats.denoiser, if denoise { "optix" } else { "none" });
+            }
+            image.rgba
+        };
+        let first = render(157, 93, 1, true);
+        assert!(first == render(157, 93, 1, true));
+        let larger = render(513, 321, 1, true);
+        let raw = render(513, 321, 9, false);
+        assert!(larger == render(513, 321, 1, true));
+        assert!(first == render(157, 93, 1, true));
+        assert!(raw == render(513, 321, 9, false));
     }
 
     #[cfg(feature = "cuda")]
@@ -1661,7 +1698,7 @@ mod tests {
     #[cfg(feature = "cuda")]
     #[test]
     fn cuda_matches_cpu_source_lighting() {
-        if crate::gpu_device_name().is_none() {
+        if !crate::cuda_pt::available() {
             return;
         }
         let mut scene = build_rich_test_scene();
@@ -1832,7 +1869,7 @@ mod tests {
     #[cfg(feature = "cuda")]
     #[test]
     fn cuda_matches_cpu_adaptive() {
-        if crate::gpu_device_name().is_none() {
+        if !crate::cuda_pt::available() {
             return;
         }
         let scene = build_rich_test_scene();
