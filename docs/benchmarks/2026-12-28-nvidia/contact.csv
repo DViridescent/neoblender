@@ -1,0 +1,5 @@
+image,reference,psnr,ssim
+NB2048,Cycles with +10 um,46.542,0.98746
+Cycles2048,Cycles with +10 um,33.528,0.99366
+NB64,Cycles with +10 um,45.294,0.98689
+Cycles64,Cycles with +10 um,33.043,0.9734

@@ -1,0 +1,15 @@
+portable device code
+ELF file    1: nb_wf.sm_75.cubin
+ELF file    2: nb_wf.sm_86.cubin
+ELF file    3: nb_wf.sm_89.cubin
+ELF file    4: nb_wf.sm_120.cubin
+PTX file    1: nb_wf.sm_75.ptx
+identical: q01_glass_transmission
+identical: q02_caustics
+identical: 02_studio_product_turntable
+identical: 03_robot_arm_ik
+identical: 01_precision_flange
+identical: 04_architectural_pavilion
+identical: 07_zephyr
+identical: 08_amber
+identical: 09_relay

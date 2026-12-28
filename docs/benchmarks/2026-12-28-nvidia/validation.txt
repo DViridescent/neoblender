@@ -1,0 +1,46 @@
+adaptive optix/CPU PSNR 46.21 dB
+disk reflection: 407 pixels, MAE 0.000
+sun reflection: 837 pixels, MAE 0.000
+source lighting optix/CPU PSNR 56.69 dB
+GPU vs CPU (dof=false): PSNR 47.2 dB, trace cpu 100.0 ms / gpu 7.4 ms
+GPU vs CPU (dof=true): PSNR 47.2 dB, trace cpu 101.9 ms / gpu 2.5 ms
+image maps optix/CPU PSNR 41.20 dB
+thickness optix/CPU PSNR 46.93 dB
+test result: ok. 574 passed; 0 failed; 24 ignored; 0 measured; 0 filtered out; finished in 9.09s
+final-oidn
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 597 filtered out; finished in 0.09s
+final-mega
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 591 filtered out; finished in 1.63s
+final-oidn-cuda
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 597 filtered out; finished in 0.31s
+final-compute
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 595 filtered out; finished in 1.19s
+========= ERROR SUMMARY: 0 errors
+Negative probes
+no card still 1 GPU benchmark failed before CPU fallback (no compatible GPU path tracer for this scene)
+no card animation 1 GPU animation session unavailable
+force CPU 1 BENCH_REQUIRE_GPU=1 requires BENCH_DEVICE=gpu
+rejected the original partial movie
+still 0 none None
+anim 0 none 4
+still 1 optix None
+anim 1 optix 4
+still 1 oidn-cuda None
+anim 1 oidn-cuda 4
+Wavefront permutations
+variant=0 denoise=False sha256=659eff24c8d0d4ca765b9e5551227781b71089f8618807ee0519af010ad57c3c
+variant=0 denoise=True sha256=2dbfbf81a5916a416d00a922b0475bb906c0b7797a0b572fea8fbaa84ef62924
+variant=1 denoise=False sha256=605fc0d0f6d1aba0d07d35089b42a38acca0d16b448fb7b9b53395febe0cb1e3
+variant=1 denoise=True sha256=a0aff1a4869b672c92e419f6498ad97f45cc720ba8217ae31f06b879d3d975f8
+variant=2 denoise=False sha256=04373150543011b32596010edcc8ea4efd98775faf0d590f0ef4e06be7fe1710
+variant=2 denoise=True sha256=44d67b84c1682962a089192ba4fa90a7c5eedf0dc58d5f8659bd9d1aeebdbad5
+variant=3 denoise=False sha256=f9721005f4507d9f133d936be399d016db22895044a8f6a5eef2402c0c0eaa9b
+variant=3 denoise=True sha256=1a252282eb80476a6634804335757bf37d01617b12f1332c3f7e62a766a0c509
+variant=4 denoise=False sha256=90d8d07cfc5ebe34db62ad9740044f75b23e063bfa9b46629a8ac257fb86057f
+variant=4 denoise=True sha256=e0c71451ef7ebe52c2e1bb05565e54b2b271359a0224f316f74ad37cef4c09fb
+variant=5 denoise=False sha256=b77b7ddde0006f8ad8787d625b1938062c8af9b353b4a37f8754965137cbca18
+variant=5 denoise=True sha256=16ada000d3f433704c01d22947347699aa0166c91ce4f03aa974c882bea44c26
+variant=6 denoise=False sha256=96233086b159d51f9af5f093bc5992d680b3066bf46ea50adc0a75e6eae46c18
+variant=6 denoise=True sha256=7ea0318998792ab5eec067dde82210f02757733435dddb153c05febbc0fa5cfc
+variant=7 denoise=False sha256=c581b9a2e4cda34fbda75412321f35fe797bb55c9555a34dca53b7f3e00eb774
+variant=7 denoise=True sha256=975505c06906833ff0d8c1956ea49d795f4e0f55712cda8de7a8f627de1b81e3
