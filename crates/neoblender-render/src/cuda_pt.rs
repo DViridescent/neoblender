@@ -39,7 +39,7 @@ const PTX_KERNELS: [&[u8]; 9] = [
     include_bytes!(concat!(env!("OUT_DIR"), "/nb_wf_7.fatbin")),
     include_bytes!(concat!(env!("OUT_DIR"), "/nb_wf_8.fatbin")),
 ];
-/// Paths per wavefront batch: 16M (~17 spp at 720p, ~4.7 GB of path records) keeps the late bounces' queues full
+/// Paths per wavefront batch: 16M (~17 spp at 720p, 200 bytes per opaque guided path without fog) keeps queues full
 /// and launches few; 13-17% faster than 4M at 128 spp on an RTX PRO 6000. Each launch is still one bounce step, far
 /// below the ~2 s Windows display watchdog.
 const PATHS_PER_LAUNCH: usize = 16 << 20;
@@ -1623,7 +1623,9 @@ pub(crate) fn render(
         fc_transparent: sc.has_transparent as u32,
         fc_volume: has_volume as u32,
         fc_transmission: sc.has_transmission as u32,
-        guides: sc.needs_guides as u32,
+        // Ideal guides only replace AOVs. Preserve them for host filters and
+        // AOV dumps, but avoid compiling and tracing the pass for raw display.
+        guides: (sc.needs_guides && (denoise || want_raw)) as u32,
         guide_spp: guide_samples(ctx),
         finalize: 1,
         denoiser: if !denoise {

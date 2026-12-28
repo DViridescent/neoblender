@@ -483,7 +483,8 @@ extern "C" __global__ void __raygen__wf_intersect() {
             skip = __float_as_uint(r.o_skip.w);
         }
         HitG h = closest_hit(o, d, skip);
-        hits[pid] = h.hit ? make_float4(h.t, h.u, h.v, __uint_as_float(h.tri))
+        // The next shade pass consumes the same compact queue in the same order.
+        hits[i] = h.hit ? make_float4(h.t, h.u, h.v, __uint_as_float(h.tri))
                           : make_float4(NB_INF, 0.0f, 0.0f, __uint_as_float(NO_TRI));
     }
 }
@@ -494,11 +495,10 @@ extern "C" __global__ void __raygen__wf_shadow() {
     const uint32_t step = params.wf_step;
     const uint32_t *ctrl = (const uint32_t *)params.wf_ctrl;
     const uint32_t count = ctrl[WF_SHADOW_CTRL + step];
-    const WfShadow *sh = (const WfShadow *)params.wf_shadows;
-    WfOut *outs = (WfOut *)params.wf_outs;
+    float4 *radiance = (float4 *)params.wf_outs;
     const uint32_t stride = optixGetLaunchDimensions().x;
     for (uint32_t i = optixGetLaunchIndex().x; i < count; i += stride) {
-        WfShadow r = sh[i];
+        WfShadow r = wf_read_shadow(i);
         // c_bclamp.w: bounce for the clamp in the low 8 bits, the parent's alpha-crossing count above.
         const uint32_t counts = __float_as_uint(r.c_bclamp.w);
         float vis = shadow_tr(xyz(r.p_skip), xyz(r.o_tmax), xyz(r.d_pid), r.o_tmax.w, __float_as_uint(r.p_skip.w),
@@ -508,7 +508,7 @@ extern "C" __global__ void __raygen__wf_shadow() {
             float3 l = f3(0.0f);
             add_clamped(l, c, (int)(counts & 0xffu));
             uint32_t pid = __float_as_uint(r.d_pid.w);
-            float *L = (float *)&outs[pid].L;
+            float *L = (float *)&radiance[pid];
             if (l.x != 0.0f) atomicAdd(L + 0, l.x);
             if (l.y != 0.0f) atomicAdd(L + 1, l.y);
             if (l.z != 0.0f) atomicAdd(L + 2, l.z);

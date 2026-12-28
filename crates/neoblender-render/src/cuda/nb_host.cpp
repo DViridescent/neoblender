@@ -1053,7 +1053,7 @@ int nbc_render(NbcScene *s, const NbcRenderDesc *rd, NbcRenderOut *out, char *er
 
         // One launch-parameter slot per launch, so launches queue back to back without host waits.
         unsigned batch = rd->batch ? rd->batch : rd->sample_count;
-        size_t wf_max_paths = 16u << 20;  // path records ~280 B each (cuda_pt.rs PATHS_PER_LAUNCH)
+        size_t wf_max_paths = 16u << 20;  // see cuda_pt.rs PATHS_PER_LAUNCH
         if (const char *e = getenv("HB_WF_MAX_PATHS")) wf_max_paths = (size_t)strtoull(e, nullptr, 10);
         unsigned max_steps = 1;
         if (wavefront) {
@@ -1068,11 +1068,21 @@ int nbc_render(NbcScene *s, const NbcRenderDesc *rd, NbcRenderOut *out, char *er
             g.wf_rays.reserve(n * 32);
             g.wf_states.reserve(n * 48);
             g.wf_hits.reserve(n * 16);
-            g.wf_outs.reserve(n * 48);
-            g.wf_shadows.reserve(n * 2 * 64);
+            // A split shutter can need guides or depth at the eventual
+            // resolve. Extended kernels also store source fog with normals.
+            L.wf_color_only = rd->finalize && rd->sample_start == 0 && rd->display && !rd->denoiser &&
+                              !rd->want_raw && !rd->temporal && !rd->want_depth && !rd->guides && !rd->fc_ext;
+            g.wf_outs.reserve(n * (L.wf_color_only ? 16 : 48));
+            g.wf_shadows.reserve(n * NB_SHADOW_SLOTS(L.fc_volume) * NB_SHADOW_PLANES(L.fc_transparent) * 16);
             g.wf_q0.reserve(n * 4);
             g.wf_q1.reserve(n * 4);
             g.wf_ctrl.reserve(128 * 4);
+            if (getenv("HB_WF_STATS")) {
+                size_t bytes = g.wf_rays.size + g.wf_states.size + g.wf_hits.size + g.wf_outs.size +
+                               g.wf_shadows.size + g.wf_q0.size + g.wf_q1.size + g.wf_ctrl.size;
+                fprintf(stderr, "hb: wf buffers %zu bytes reserved for %zu paths (color_only=%u)\n",
+                        bytes, n, L.wf_color_only);
+            }
             L.use_ser = 0;
             L.wf_rays = g.wf_rays.ptr;
             L.wf_states = g.wf_states.ptr;

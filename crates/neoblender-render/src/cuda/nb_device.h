@@ -2116,8 +2116,27 @@ NB_INLINE bool shade_step(PathState &st, Sampler &s, const HitG &h, ShadowReq &s
 
 struct WfRay { float4 o_skip; float4 d_len; };              // origin + skip tri (bits), direction + path length
 struct WfState { float4 tp_mis; float4 aov_minpdf; uint4 meta; };
-struct WfOut { float4 L; float4 alb_depth; float4 nrm; };   // L.w = 1 when the path was spawned
+// Independent float4 planes keep neighboring lanes' stores contiguous.
+// Use this batch's stride, including short tails and adaptive compaction.
 struct WfShadow { float4 o_tmax; float4 d_pid; float4 c_bclamp; float4 p_skip; };
+NB_INLINE void wf_write_shadow(uint32_t i, const WfShadow &r) {
+    float4 *a = (float4 *)params.wf_shadows;
+    const uint32_t n = params.wf_paths * NB_SHADOW_SLOTS(FC_HAS_VOLUME);
+    a[i] = r.o_tmax;
+    a[n + i] = r.d_pid;
+    a[2u * n + i] = r.c_bclamp;
+    if (FC_HAS_TRANSPARENT) a[3u * n + i] = r.p_skip;
+}
+NB_INLINE WfShadow wf_read_shadow(uint32_t i) {
+    const float4 *a = (const float4 *)params.wf_shadows;
+    const uint32_t n = params.wf_paths * NB_SHADOW_SLOTS(FC_HAS_VOLUME);
+    WfShadow r;
+    r.o_tmax = a[i];
+    r.d_pid = a[n + i];
+    r.c_bclamp = a[2u * n + i];
+    r.p_skip = FC_HAS_TRANSPARENT ? a[3u * n + i] : make_float4(0, 0, 0, 0);
+    return r;
+}
 #define WF_SHADOW_CTRL 64u
 
 NB_INLINE void wf_pack_state(const PathState &st, const Sampler &s, uint32_t pixel_idx, WfRay &r, WfState &w) {

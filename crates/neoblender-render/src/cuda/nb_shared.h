@@ -85,6 +85,12 @@ typedef struct NbLightG { uint32_t kind, has_spot, pad0, pad1; float a[4], b[4],
 typedef struct NbContactList { float lo[3]; uint32_t first; float hi[3]; uint32_t count; } NbContactList;
 typedef struct NbMeshL { uint32_t tri; float area; float pm; uint32_t pad1; float le[4]; } NbMeshL;
 
+// Per-bounce shadow queue. Only a volume event can enqueue a second ray
+// alongside the surface sample. Only the alpha trace needs a source point
+// and skip triangle. The host and both device modules share the layout.
+#define NB_SHADOW_SLOTS(volume) ((volume) ? 2u : 1u)
+#define NB_SHADOW_PLANES(alpha) ((alpha) ? 4u : 3u)
+
 // Launch parameters of the OptiX pipeline (device pointers are CUdeviceptr values).
 typedef struct NbLaunch {
     NbParams P;
@@ -106,7 +112,7 @@ typedef struct NbLaunch {
     // Adaptive sampling (crate::adaptive, nb_adapt_* kernels): the batch traces the `wf_nact` pixels listed in
     // act_list (path id = sample * wf_nact + slot); act_list 0 means all pixels in order. acc_h holds per pixel
     // the class-A radiance sum (xyz) and the converged flag (w); 0 without adaptive sampling.
-    uint32_t wf_nact, pad_l0;
+    uint32_t wf_nact, wf_color_only;  // no per-path guide planes for unfiltered display-only stills
     uint64_t act_list, acc_h;
     // Image maps (fc_ext): RGBA8 atlas (uint32 per texel), NbImageDesc, NbTexMat per material, NbTexTri per
     // triangle.

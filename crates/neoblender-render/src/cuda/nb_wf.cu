@@ -32,7 +32,13 @@ NB_INLINE uint32_t warp_append(uint32_t *counter, uint32_t n0, uint32_t n1) {
 // shadow rays into the shadow queue of this step, live paths into the next step's queue.
 // Step 0 shades every path of the batch: its camera ray is recomputed (wf_camera_path) and its output record
 // initialised here, so there is no separate camera-ray pass.
-extern "C" __global__ void wf_shade(uint32_t step) {
+// launch_kernel uses 64 threads. On glass paths keep six blocks resident
+// where possible. Tighter bounds cause spills, especially with volumes.
+extern "C" __global__ void
+#if defined(NB_FC_S) && NB_FC_S && !NB_FC_V
+__launch_bounds__(64, 6)
+#endif
+wf_shade(uint32_t step) {
     uint32_t *ctrl = (uint32_t *)params.wf_ctrl;
     const uint32_t count = step == 0u ? params.wf_paths : ctrl[step];
     const uint32_t *q_in = (const uint32_t *)((step & 1u) ? params.wf_q1 : params.wf_q0);
@@ -40,8 +46,9 @@ extern "C" __global__ void wf_shade(uint32_t step) {
     WfRay *rays = (WfRay *)params.wf_rays;
     WfState *states = (WfState *)params.wf_states;
     const float4 *hits = (const float4 *)params.wf_hits;
-    WfOut *outs = (WfOut *)params.wf_outs;
-    WfShadow *shadows = (WfShadow *)params.wf_shadows;
+    float4 *radiance = (float4 *)params.wf_outs;
+    float4 *alb_depth = params.wf_color_only ? nullptr : radiance + params.wf_paths;
+    float4 *normal = params.wf_color_only ? nullptr : alb_depth + params.wf_paths;
     const uint32_t stride = gridDim.x * blockDim.x;
     const uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
     for (uint32_t i0 = tid - lane_id(); i0 < count; i0 += stride) {
@@ -59,16 +66,14 @@ extern "C" __global__ void wf_shade(uint32_t step) {
                 const WfRay r = rays[pid];  // the exact ray __raygen__wf_intersect traced
                 st.o = xyz(r.o_skip);
                 st.d = xyz(r.d_len);
-                outs[pid].L = make_float4(0.0f, 0.0f, 0.0f, 1.0f);
-                outs[pid].alb_depth = make_float4(0.0f, 0.0f, 0.0f, 65000.0f);
-                outs[pid].nrm = make_float4(0.0f, 0.0f, 0.0f, -1.0f);  // w: source fog depth (< 0: none)
+                st.aov_open = !params.wf_color_only;
             } else {
                 pid = q_in[i];
                 wf_unpack_state(rays[pid], states[pid], st, s, pixel_idx);
             }
             if (st.guard < 64u) {
                 st.guard += 1u;
-                float4 hv = hits[pid];
+                float4 hv = hits[i];
                 HitG h;
                 h.tri = __float_as_uint(hv.w);
                 h.hit = h.tri != NO_TRI;
@@ -78,19 +83,21 @@ extern "C" __global__ void wf_shade(uint32_t step) {
                 bool was_open = st.aov_open, was_camera = st.camera_ray;
                 st.skip_tri = NO_TRI;
                 alive = shade_step(st, s, h, sv, has_sv, ss, has_ss);
-                if (!is_zero(st.L)) {
-                    float4 L = outs[pid].L;
-                    outs[pid].L = make_float4(L.x + st.L.x, L.y + st.L.y, L.z + st.L.z, L.w);
+                // Every spawned path reaches step 0. Initialize with the
+                // actual first result, including misses, before shadow adds.
+                if (step == 0u) {
+                    radiance[pid] = f4(st.L, 1.0f);
+                } else if (!is_zero(st.L)) {
+                    float4 L = radiance[pid];
+                    radiance[pid] = make_float4(L.x + st.L.x, L.y + st.L.y, L.z + st.L.z, L.w);
                 }
-                if (was_open) {
-                    float depth = outs[pid].alb_depth.w;
-                    if (was_camera) depth = st.prim_depth;
-                    outs[pid].alb_depth = f4(st.albedo, depth);
-                    // Full 16-byte store (a partial one costs the early bounces ~50%); only the extended kernels keep
-                    // w, the source-fog depth.
-                    outs[pid].nrm = f4(st.normal, FC_HAS_EXT ? outs[pid].nrm.w : -1.0f);
+                if (was_open && !params.wf_color_only) {
+                    float depth = was_camera ? st.prim_depth : alb_depth[pid].w;
+                    alb_depth[pid] = f4(st.albedo, depth);
+                    // Full 16-byte store. Only extended kernels carry source fog across bounces.
+                    normal[pid] = f4(st.normal, FC_HAS_EXT && step != 0u ? normal[pid].w : -1.0f);
                 }
-                if (FC_HAS_EXT && st.raster_depth >= 0.0f) outs[pid].nrm.w = st.raster_depth;
+                if (FC_HAS_EXT && !params.wf_color_only && st.raster_depth >= 0.0f) normal[pid].w = st.raster_depth;
                 if (alive) {
                     WfRay r;
                     WfState w;
@@ -107,7 +114,7 @@ extern "C" __global__ void wf_shade(uint32_t step) {
             r.d_pid = f4(sv.d, __uint_as_float(pid));
             r.c_bclamp = f4(sv.c, __uint_as_float(((uint32_t)sv.bclamp & 0xffu) | (sv.transp << 8)));
             r.p_skip = f4(sv.p, __uint_as_float(sv.skip));
-            shadows[sslot++] = r;
+            wf_write_shadow(sslot++, r);
         }
         if (has_ss) {
             WfShadow r;
@@ -115,7 +122,7 @@ extern "C" __global__ void wf_shade(uint32_t step) {
             r.d_pid = f4(ss.d, __uint_as_float(pid));
             r.c_bclamp = f4(ss.c, __uint_as_float(((uint32_t)ss.bclamp & 0xffu) | (ss.transp << 8)));
             r.p_skip = f4(ss.p, __uint_as_float(ss.skip));
-            shadows[sslot] = r;
+            wf_write_shadow(sslot, r);
         }
         uint32_t aslot = warp_append(ctrl + step + 1u, alive ? 1u : 0u, 0u);
         if (alive) q_out[aslot] = pid;
@@ -134,7 +141,9 @@ extern "C" __global__ void wf_resolve() {
     if (j >= nact) return;
     const uint32_t *act = (const uint32_t *)params.act_list;
     const uint32_t idx = act ? act[j] : j;
-    const WfOut *outs = (const WfOut *)params.wf_outs;
+    const float4 *radiance = (const float4 *)params.wf_outs;
+    const float4 *alb_depth = params.wf_color_only ? nullptr : radiance + params.wf_paths;
+    const float4 *normal = params.wf_color_only ? nullptr : alb_depth + params.wf_paths;
     float4 *acc_c = (float4 *)params.acc_c;
     float4 *acc_a = (float4 *)params.acc_a;
     float4 *acc_n = (float4 *)params.acc_n;
@@ -142,16 +151,19 @@ extern "C" __global__ void wf_resolve() {
     float3 sc = f3(0.0f), sa = f3(0.0f), sn = f3(0.0f), sh = f3(0.0f);
     float sum_lum2 = 0.0f, sum_depth = 0.0f, n_done = 0.0f;
     for (uint32_t k = 0u; k < P.sample_count; k++) {
-        const WfOut &o = outs[k * nact + j];
-        float4 L = o.L;
+        const uint32_t pid = k * nact + j;
+        float4 L = radiance[pid];
         if (L.w > 0.5f) {
             float3 c = xyz(L);
-            if (FC_HAS_EXT && P.fog[3] > 0.0f && o.nrm.w >= 0.0f) c = source_fog(P, c, o.nrm.w);
+            if (!params.wf_color_only) {
+                float4 a = alb_depth[pid], n = normal[pid];
+                if (FC_HAS_EXT && P.fog[3] > 0.0f && n.w >= 0.0f) c = source_fog(P, c, n.w);
+                sa += xyz(a);
+                sn += xyz(n);
+                sum_depth += a.w;
+            }
             sc += c;
             if (is_class_a(P.sample_start + k)) sh += c;
-            sa += xyz(o.alb_depth);
-            sn += xyz(o.nrm);
-            sum_depth += o.alb_depth.w;
             float lum = lum3(c);
             sum_lum2 += lum * lum;
             n_done += 1.0f;
