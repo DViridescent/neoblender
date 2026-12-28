@@ -113,6 +113,12 @@ Batch mode uses the same native geometry and GLB readback. On Unix the loader fo
 - **First launch matters.** We retained the initial 3,245.74 ms batch in the median. The CLI reported 70.18 ms of work for it. The remaining 11 batches took 53–71 ms. In a separate [six-copy experiment](startup.csv), medians for the first and second batch per fresh copy were 171 and 57 ms. The delay outside the CLI timer has no confirmed cause. A fresh process can benefit from OS caches.
 - [metrics.csv](metrics.csv) contains 247 launched commands and 72 in-process observations including 24 warm-ups. The six-process totals sum the wall times of separate commands within each round. The batch digest list uses the script order in the table. Peak RSS is per process, so it does not sum memory across a process tree.
 
+### Exporting 240 files in one call
+
+We repeated the six scripts under distinct names in packs of 6, 60 and 240. With `0ab667da`, median times over three rotations were **58.8, 300.0 and 1,108.9 ms**. All 918 GLBs across the nine packs matched their individual exports byte for byte. Replacing the last of 240 scripts with an unsupported import rejected the pack, leaving no published files or staging directory. This measures repeat workloads on six compatible inputs. Broader Blender script coverage needs separate testing.
+
+[Ten trials](batch-scale.csv) · [Replay script](../../../bench/bpy_batch_check.py)
+
 ## Motion, low-memory stills and WebAssembly
 
 ### What changes in motion?
@@ -196,6 +202,7 @@ time neoblender eval "$scene" --device cpu --frame "$frame" -s 12 --pathtrace "$
 time env NB_DENOISER=quality neoblender eval "$scene" --device cpu --frame "$frame" -s 128 --pathtrace "$out/high.png" --json
 NB_DENOISER=quality neoblender eval "$scene" --device cpu --frame "$frame" -s 512 --seed 51043 --pathtrace "$out/reference.png" --json
 time neoblender bpy --batch "$out/models" "$inputs"/*.py --json
+python3 bench/bpy_batch_check.py "$(command -v neoblender)" > "$out/batch-scale.csv"
 time env NB_DENOISER=quality neoblender eval examples/optics/zephyr-motion.nb --device cpu --frame 20 -s 12 -W 3840 -H 2160 --pathtrace "$out/uhd.png" --json
 ```
 

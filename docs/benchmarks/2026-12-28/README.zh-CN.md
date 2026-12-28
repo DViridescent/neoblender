@@ -113,6 +113,12 @@
 - **首次启动有波动。** 第一批耗时 3,245.74 毫秒，已计入统计，CLI 内部只记录了 70.18 毫秒。后 11 次耗时为 53–71 毫秒。另取[六份新复制的可执行文件](startup.csv)，各自首次和第二次批量运行的中位数为 171 和 57 毫秒。CLI 计时之外的延迟原因尚未确认。新进程也可能命中操作系统缓存。
 - [metrics.csv](metrics.csv) 含 247 条命令和 72 次进程内观测，后者包含 24 次热身。六次单独运行的时间按轮次求和。批量输出的文件摘要按上表顺序排列。峰值 RSS 是单个进程的统计，不代表整棵进程树的合计。
 
+### 一批导出 240 份文件
+
+把前述六个脚本重复到 6、60 和 240 份，每份单独命名。使用 `0ab667da` 轮换三种规模，各测三次。中位用时为 **58.8、300.0 和 1,108.9 毫秒**。九批共 918 份 GLB 均与各自的单独导出文件逐字节一致。将第 240 个脚本换成不受支持的导入后，整批失败，没有发布任何文件或遗留暂存目录。这组结果衡量同类脚本的批量开销，六个样例不能代表所有 Blender 脚本。
+
+[十次记录](batch-scale.csv) · [复测脚本](../../../bench/bpy_batch_check.py)
+
 ## 动画、轻量档与 Web 预览
 
 ### 运动中的细节
@@ -196,6 +202,7 @@ time neoblender eval "$scene" --device cpu --frame "$frame" -s 12 --pathtrace "$
 time env NB_DENOISER=quality neoblender eval "$scene" --device cpu --frame "$frame" -s 128 --pathtrace "$out/high.png" --json
 NB_DENOISER=quality neoblender eval "$scene" --device cpu --frame "$frame" -s 512 --seed 51043 --pathtrace "$out/reference.png" --json
 time neoblender bpy --batch "$out/models" "$inputs"/*.py --json
+python3 bench/bpy_batch_check.py "$(command -v neoblender)" > "$out/batch-scale.csv"
 time env NB_DENOISER=quality neoblender eval examples/optics/zephyr-motion.nb --device cpu --frame 20 -s 12 -W 3840 -H 2160 --pathtrace "$out/uhd.png" --json
 ```
 

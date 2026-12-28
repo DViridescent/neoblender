@@ -1,0 +1,11 @@
+round,scripts,outcome,wall_ms,glbs,hash_matches,staging_left
+1,6,success,58.922,6,6,0
+1,60,success,301.374,60,60,0
+1,240,success,1127.346,240,240,0
+2,60,success,300.037,60,60,0
+2,240,success,1104.080,240,240,0
+2,6,success,58.181,6,6,0
+3,240,success,1108.862,240,240,0
+3,6,success,58.766,6,6,0
+3,60,success,295.576,60,60,0
+1,240,rollback,1115.755,0,0,0

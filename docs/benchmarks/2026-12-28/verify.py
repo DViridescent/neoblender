@@ -308,6 +308,15 @@ def extras(report, records, motion_dir, web_dir):
         check((ROOT.parents[2] / row["source"]).is_file(), row["source"])
         change = 100 * (1 - float(row["neo_rmse"]) / float(row["old_rmse"]))
         check(change > 0 and abs(change - float(row["error_reduction_pct"])) < 1e-5, row["source"])
+    packs = table("batch-scale.csv")
+    check(len(packs) == 10 and all(r["staging_left"] == "0" for r in packs), "batch cleanup")
+    for count, ms in [(6, 58.8), (60, 300.0), (240, 1108.9)]:
+        rows = [r for r in packs if int(r["scripts"]) == count and r["outcome"] == "success"]
+        check(sorted(int(r["round"]) for r in rows) == [1, 2, 3], "pack size")
+        check(all(int(r["glbs"]) == int(r["hash_matches"]) == count for r in rows), "pack hashes")
+        check(round(median(float(r["wall_ms"]) for r in rows), 1) == ms, "pack median")
+    check(any(r["outcome"] == "rollback" and r["scripts"] == "240"
+              and r["glbs"] == r["hash_matches"] == "0" for r in packs), "last script rejection")
     boots = table("startup.csv")
     for index, expected in enumerate((171, 57)):
         elapsed = [float(r["wall_ms"]) for r in boots if int(r["trial"]) == index]
