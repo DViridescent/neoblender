@@ -21,6 +21,7 @@
 - **想让 Agent 直接交付模型？** 拿五孔板举例，一次调用就能拿到 GLB 模型、标注尺寸的 SVG、四视图和 JSON 报告，还能检查网格是否水密。[看实际文件](#一条命令交付四份结果)
 - **要批量生成模型？** 一条命令运行六个支持的 Python 脚本，导出六份 GLB 的中位耗时为 **58 毫秒**。常驻 Blender 跑完同组脚本需要 **385 毫秒**。[看逐项与批量耗时](#脚本导出-glb)。
 - **用 CPU 出图？** 四线程渲染下方的相机，NeoBlender 用了 **18.25 秒、526 MiB**，Cycles 用了 **28.88 秒、1,082 MiB**。[放大看镜片反光](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/amber/128/cycles/6/1)。
+- **在网页里出图？** 在 Chrome 里用四个工作线程，Relay 从 20.44 秒缩短到 **5.61 秒**，新建线程池另需 1.49 秒。[用自己的电脑实测](https://mpwvuvxihur3fdwn-pg.agentspace.page/#zh/relay/800/12/4)。
 - **成品还要给美术精修？** 借助 Blender 导出可编辑的 `.blend`，然后在 Blender 里继续手工建模、做模拟或搭复杂节点。
 
 可以用简洁的 `.nb` 场景脚本起步，也能复用[原生支持的 Python 脚本](docs/BPY_COMPAT.md)。建模、检查、导出 GLB 和路径追踪都可以在没装 Blender 的机器上完成。
@@ -132,9 +133,25 @@ NeoBlender [75f38f83](https://github.com/realDerekNee/neoblender/commit/75f38f83
 
 ¹ 亮度均方根误差越低，越接近同一张 Cycles 512 参考图。两边都开了自适应采样，相同上限下实际光线数可能不同。[另外 17 个画面的复核](docs/benchmarks/2026-12-28/validation.csv) · [上轮 12–128 采样测试](docs/benchmarks/2026-12-27/README.zh-CN.md)。
 
-**需要贴近 Cycles 的光泽？** [下载指定参数的三个场景](https://etndktonurzhjxb7-pg.agentspace.page/#zh/zephyr/128/default/3/1/0)。同一张 Cycles 512 参考图下，128 采样时风扇和旋钮的四帧比 Cycles 更接近参考，相机两帧的误差仍比 Cycles 高 3.6% 和 5.6%。[查看全部结果和设置](docs/benchmarks/2026-12-28/README.zh-CN.md#想贴近-cycles-的反射效果) · [1080p 新旧版对比](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/fullhd/index.html#zh/amber/after/before/3/0)。
+**需要贴近 Cycles 的光泽？** [下载指定参数的三个场景](https://etndktonurzhjxb7-pg.agentspace.page/#zh/zephyr/128/default/3/1/0)。同一张 Cycles 512 参考图下，128 采样时风扇和旋钮的四帧比 Cycles 更接近参考，当时相机两帧的误差高出 3.6% 和 5.6%。[修正皮纹和清漆后](https://njedjyjtmpo3ksbr-pg.agentspace.page/#zh/35/128/pinned/2/photo/0/leather)，同样的反射设置下，六个相机机位的误差都略低于同采样 Cycles。四个未参与调参的机位平均为 **1.632 对 1.651**。默认反射设置仍有差距。[查看全部结果和设置](docs/benchmarks/2026-12-28/README.zh-CN.md#想贴近-cycles-的反射效果) · [1080p 新旧版对比](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/fullhd/index.html#zh/amber/after/before/3/0)。
 
 **出 4K 大图时**，限制 CPU 降噪临时内存后，风扇场景在 3840 × 2160、12 采样、High 画质和 Accurate 预滤下，进程峰值从 **3,807 降至 1,921 MiB**，PNG 逐字节相同。用时从 34.87 秒增至 36.12 秒。[NeoBlender 前后对照](docs/benchmarks/2026-12-28/memory.csv)。
+
+### 浏览器预览和 CPU 细节
+
+在这台 M4 Pro 上，Chrome 用四个已启动的工作线程渲染三景，出图速度为单线程的 **3.38–3.77 倍**。分辨率 800 × 600，每像素 12 采样。逐字节对比 RGBA，三景完全一致。每景交换顺序测两次。下表不含下载和建池，[计入启动](https://mpwvuvxihur3fdwn-pg.agentspace.page/#zh/relay/320/2/4/fresh)时，Relay 大图仍从 23.82 秒降到 8.38 秒，320 × 240 的 2 采样小图则从 1.70 秒变成 2.20 秒。
+
+| Chrome 场景 | 1 线程 | 4 线程 | 新建线程池 |
+|:--|--:|--:|--:|
+| Relay | 20.44 s | 5.61 s | 1.49 s |
+| Amber | 31.12 s | 9.20 s | 1.40 s |
+| Zephyr | 24.43 s | 6.49 s | 1.56 s |
+
+**[放大看相机皮纹](https://njedjyjtmpo3ksbr-pg.agentspace.page/#zh/35/128/default/2/photo/0/leather)**。原生 CPU 测试中，四个未参与调参的机位在 128 采样下，皮纹相对 Cycles 512 参考的亮度误差下降 **30.9%**。整图从 1.87 降至 1.76，Cycles 同采样为 1.65。
+
+**[看银色顶圈的逐帧对比](https://yotizjlzgz2ifnlq-pg.agentspace.page/#zh/relay-46/prev/silver/4/1/0)**。开启 CPU 时域滤波后，Relay 第 46–51 帧沿旋钮边缘测得的帧间误差下降 **6.7%**。720p 和 1080p 静帧的峰值内存分别下降 **31.7% 和 21.1%**，代价是降噪耗时增加。
+
+**[交互总览](https://nnq65geuv2gawsv3-pg.agentspace.page/#zh)** · [自己跑浏览器测试](https://mpwvuvxihur3fdwn-pg.agentspace.page/#zh/relay/800/12/4) · [线程池用法](npm/README.md#render-a-frame-in-parallel) · [测法、原图和表现变差的区域](docs/benchmarks/2026-12-28/cpu-detail/README.zh-CN.md)
 
 ### 脚本导出 GLB
 
@@ -173,7 +190,7 @@ neoblender bpy --batch models docs/benchmarks/2026-12-27/inputs/*.py --json
 
 ### 动画和网页交付
 
-**[逐帧对比风扇、相机和旋钮](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh/shutter/1/3/0)**。在这四段 12 采样 CPU 短片里，相对独立高采样参考的帧间误差降低了 **4.8%–8.5%**。20 对相邻帧的整图指标全部改善，开启时域滤波的银边局部略差。[逐帧读数](docs/benchmarks/2026-12-28/animation-frames.csv)
+**[逐帧对比风扇、相机和旋钮](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh/shutter/1/3/0)**。在这四段 12 采样 CPU 短片里，相对独立高采样参考的帧间误差降低了 **4.8%–8.5%**。20 对相邻帧的整图指标全部改善。这组旧测试中，开启时域滤波的银边局部略差。[后续修正与跟踪测量](https://yotizjlzgz2ifnlq-pg.agentspace.page/#zh/relay-46/prev/silver/4/1/0)。[逐帧读数](docs/benchmarks/2026-12-28/animation-frames.csv)
 
 用[一次调用](interop/three/README.md#multiple-outputs)交付 MP4、GLB 和 USDA。一个包含 1,036,800 个三角形的场景输出 720p 视频时，峰值内存降低 **41.7%**。这里对照的是同一台 M4 Pro 上的[两个 NeoBlender 版本](https://github.com/realDerekNee/neoblender/compare/13bbe027...45e6d39d)。
 

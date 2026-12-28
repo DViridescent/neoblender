@@ -21,6 +21,7 @@ Figures come from <a href="docs/benchmarks/2026-12-28/README.md">separate tests<
 - **Building with an agent?** Ask for a five-hole plate. In one call, get a GLB, a dimensioned SVG, four views and a JSON report that confirms the mesh is watertight. [Inspect the actual files](#one-command-four-deliverables).
 - **Exporting a set of models?** Six supported Python scripts produced six GLBs in **58 ms** with one command. Blender took **385 ms** for the same scripts in an open session. [See individual and batch timings](#script-to-glb).
 - **Rendering on a CPU?** The camera below took **18.25 s and 526 MiB** on four threads. Cycles took **28.88 s and 1,082 MiB**. [Zoom into the lens reflections](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/amber/128/cycles/6/1).
+- **Rendering in a browser?** Four workers brought Relay from 20.44 s to **5.61 s** in Chrome. Creating the pool took another 1.49 s. [Measure your device](https://mpwvuvxihur3fdwn-pg.agentspace.page/#en/relay/800/12/4).
 - **Handing work to an artist?** Export an editable `.blend` through Blender. Keep using Blender for interactive modeling, simulation and complex node graphs.
 
 Write a compact `.nb` scene or run a [supported Python script](docs/BPY_COMPAT.md). Native modeling, checks, GLB export and path tracing work without a Blender installation.
@@ -132,9 +133,25 @@ Both engines used four CPU render threads, AgX, adaptive sampling and OIDN. At a
 
 ¹ Lower luma RMSE means closer to the same Cycles 512 reference. Both sides used adaptive sampling. Equal caps do not guarantee equal ray counts. [See the 17 additional frames](docs/benchmarks/2026-12-28/validation.csv) and [the earlier 12–128 spp sweep](docs/benchmarks/2026-12-27/README.md).
 
-**Matching the reflections in Cycles?** [Download the three scenes with pinned settings](https://etndktonurzhjxb7-pg.agentspace.page/#en/zephyr/128/default/3/1/0). Against Cycles 512, these settings came closer than Cycles at 128 on four fan and dial frames. The two camera frames still had 3.6% and 5.6% more error. [See the settings and all results](docs/benchmarks/2026-12-28/README.md#matching-the-look-of-cycles) · [Compare the two NeoBlender builds at 1080p](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/fullhd/index.html#en/amber/after/before/3/0).
+**Matching the reflections in Cycles?** [Download the three scenes with pinned settings](https://etndktonurzhjxb7-pg.agentspace.page/#en/zephyr/128/default/3/1/0). Against Cycles 512, these settings came closer than Cycles at 128 on four fan and dial frames. The two camera views had 3.6% and 5.6% more error in that test. [After correcting leather and coat shading](https://njedjyjtmpo3ksbr-pg.agentspace.page/#en/35/128/pinned/2/photo/0/leather), all six camera views with these settings measured slightly lower error than Cycles at the same cap. The four held-out views averaged **1.632 vs 1.651**. Default transport still trails Cycles. [See the settings and all results](docs/benchmarks/2026-12-28/README.md#matching-the-look-of-cycles) · [Compare the two NeoBlender builds at 1080p](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/fullhd/index.html#en/amber/after/before/3/0).
 
 **Need a 4K still?** Limiting CPU denoiser scratch reduced Zephyr's peak RSS from **3,807 to 1,921 MiB** at 3840 × 2160, 12 spp, High with Accurate prefiltering. The PNG was byte-identical. Elapsed time rose from 34.87 to 36.12 s. [Before and after within NeoBlender](docs/benchmarks/2026-12-28/memory.csv).
+
+### Browser previews and CPU detail
+
+On the same M4 Pro, four ready Chrome workers rendered three scenes **3.38–3.77×** as fast as one worker. All RGBA bytes matched at 800 × 600 and 12 samples per pixel. These are medians of two opposite orders per shot. Download and pool creation are separate. [Including startup](https://mpwvuvxihur3fdwn-pg.agentspace.page/#en/relay/320/2/4/fresh), Relay still went from 23.82 to 8.38 s. A single 320 × 240 thumbnail at two samples took 2.20 s vs 1.70 s with one worker.
+
+| Chrome | One worker | Four workers | Pool startup |
+|:--|--:|--:|--:|
+| Relay | 20.44 s | 5.61 s | 1.49 s |
+| Amber | 31.12 s | 9.20 s | 1.40 s |
+| Zephyr | 24.43 s | 6.49 s | 1.56 s |
+
+**[Inspect the camera leather](https://njedjyjtmpo3ksbr-pg.agentspace.page/#en/35/128/default/2/photo/0/leather)** on native CPU. Across four held-out views at 128 samples, luma error on visible leather fell **30.9%** against 512-sample Cycles references. Full-frame error went from 1.87 to 1.76. Cycles at the same cap measured 1.65.
+
+**[Track the silver rim](https://yotizjlzgz2ifnlq-pg.agentspace.page/#en/relay-46/prev/silver/4/1/0)** with the optional CPU temporal filter. Temporal error along the dial on Relay frames 46–51 fell **6.7%**. Separately, peak memory for 720p and 1080p CPU stills fell **31.7% and 21.1%**, with more time spent denoising.
+
+**[Interactive overview](https://nnq65geuv2gawsv3-pg.agentspace.page/#en)** · [Run the browser test](https://mpwvuvxihur3fdwn-pg.agentspace.page/#en/relay/800/12/4) · [Worker API](npm/README.md#render-a-frame-in-parallel) · [Method, frames and regressions](docs/benchmarks/2026-12-28/cpu-detail/README.md)
 
 ### Script to GLB
 
@@ -173,7 +190,7 @@ The DSL took **177–244 code tokens** per answer vs 532–785 with `bpy`. Its g
 
 ### Animation and web delivery
 
-**[Inspect the fan, camera and dials frame by frame](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/shutter/1/3/0)**. Across four 12 spp CPU excerpts, the error in frame-to-frame changes fell **4.8–8.5%** against an independent high-sample reference. All 20 pairs improved at full-frame scale. The silver rim regressed slightly with temporal filtering. [Frame data](docs/benchmarks/2026-12-28/animation-frames.csv)
+**[Inspect the fan, camera and dials frame by frame](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en/shutter/1/3/0)**. Across four 12 spp CPU excerpts, the error in frame-to-frame changes fell **4.8–8.5%** against an independent high-sample reference. All 20 pairs improved at full-frame scale. The silver rim regressed slightly with temporal filtering in that study. [See the later fix and tracked measurements](https://yotizjlzgz2ifnlq-pg.agentspace.page/#en/relay-46/prev/silver/4/1/0). [Frame data](docs/benchmarks/2026-12-28/animation-frames.csv)
 
 Export an MP4, GLB and USDA in [one invocation](interop/three/README.md#multiple-outputs). On a scene with 1,036,800 triangles, peak memory fell **41.7%** at 720p. These are [two NeoBlender revisions](https://github.com/realDerekNee/neoblender/compare/13bbe027...45e6d39d), measured on the same M4 Pro.
 

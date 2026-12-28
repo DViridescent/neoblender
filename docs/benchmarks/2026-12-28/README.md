@@ -1,5 +1,7 @@
 # CPU renders, animation, batch exports and WebAssembly on an M4 Pro
 
+**[Interactive overview](https://nnq65geuv2gawsv3-pg.agentspace.page/#en)** · [Follow-up measurements](cpu-detail/README.md) · [Browser workers](https://mpwvuvxihur3fdwn-pg.agentspace.page/#en/relay/800/12/4) · [Leather and coat](https://njedjyjtmpo3ksbr-pg.agentspace.page/#en/35/128/default/2/photo/0/leather) · [Tracked dial](https://yotizjlzgz2ifnlq-pg.agentspace.page/#en/relay-46/prev/silver/4/1/0)
+
 [简体中文](README.zh-CN.md) · [NeoBlender](../../../README.md) · **[Interactive comparison](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en)** · [Run log](metrics.csv) · [Summary](results.json) · [Verification](verify.py) · [Motion viewer](https://gcwsqb756rqq2x2t-pg.agentspace.page/#en)
 
 A revised CPU light sampler and a clean-guide denoiser brought the three 12-sample renders **21–22% closer to the previous high-sample reference**. The biggest visible change is on the fan grille. [Zoom into the wire crossing](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#en/zephyr/12/old/6/1). In the same scripts-to-GLB workload, the new batch command exported six files in 58.3 ms, including startup.

@@ -1,5 +1,7 @@
 # M4 Pro 实测 · CPU 画质、动画、批量导出和 Web 预览
 
+**[交互总览](https://nnq65geuv2gawsv3-pg.agentspace.page/#zh)** · [后续实测](cpu-detail/README.zh-CN.md) · [浏览器并行](https://mpwvuvxihur3fdwn-pg.agentspace.page/#zh/relay/800/12/4) · [皮纹与清漆](https://njedjyjtmpo3ksbr-pg.agentspace.page/#zh/35/128/default/2/photo/0/leather) · [银色旋钮跟踪](https://yotizjlzgz2ifnlq-pg.agentspace.page/#zh/relay-46/prev/silver/4/1/0)
+
 [English](README.md) · [返回 NeoBlender](../../../README.zh-CN.md) · **[在线比较原图](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh)** · [逐次计时](metrics.csv) · [汇总](results.json) · [复算](verify.py) · [动画逐帧对比](https://gcwsqb756rqq2x2t-pg.agentspace.page/#zh)
 
 改进矩形灯采样和 CPU 静帧降噪后，三幅图在 12 采样下相对同一张旧版高采样参考图的亮度误差降低 **21%–22%**。[放大风扇网罩交叉处](https://gl5fzbtrkuaa4lhr-pg.agentspace.page/#zh/zephyr/12/old/6/1) 可以直接观察变化。六个 Python 脚本用新批量命令导出六份 GLB，连启动的中位用时为 58.3 毫秒。

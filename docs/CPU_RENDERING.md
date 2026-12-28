@@ -155,6 +155,17 @@ the cost of extra time and memory. The library receives a 768 MB scratch
 budget per filter. Total process memory includes the scene, film and
 other buffers. Check `details.denoiser` in the JSON for the actual filter.
 
+For this profile, a CPU library with `inputScale` support can reuse one
+narrower filter plan across overlapping bands along the long axis.
+At 786,432–1,048,576 pixels with a long side of at least 1,024 it uses
+two bands. At 1,048,577–2,097,152 pixels with a long side of at least
+1,536 it uses three. The band origins align to 16 pixels, and the core
+keeps 96 pixels of context at each interior boundary. Both guides are
+stitched before filtering colour. All bands share one exposure.
+This trades extra filtering time for lower peak memory. See the
+[paired measurements](benchmarks/2026-12-28/cpu-detail/memory.csv)
+for HD, portrait and odd-sized images.
+
 For the other CPU OIDN profiles, colour and guide filters on images of
 at least 1,572,864 pixels each have a 1,024 MB scratch budget. OIDN can
 split the work into overlapping tiles to reduce peak memory. This can
@@ -548,9 +559,12 @@ each optical axis, measures both radii in the wider view's pixels and
 allows a change of 1.5 pixels plus half the smaller radius. It uses two
 numbers per observation and reuses the surface map.
 A 3 × 3 neighbourhood tests the projected image against the current one.
-A reflection may be more stable at the original screen coordinates.
-That candidate needs matching object identities and a smaller patch
-error. Coherent colour changes reduce the history weight. When both
+On a thin line, the filter can follow a connected direction one more
+pixel to collect four same-object neighbours. A gap or a different
+object breaks the chain. A reflection may be more stable at the original
+screen coordinates. That candidate must match the same object and reduce
+the patch's squared error by more than half. Coherent colour changes
+reduce the history weight. When both
 predictions pass these tests and agree closely, they get more weight.
 Neither neighbour can outweigh the current observation. Corrections
 are limited to eight display levels per channel before film grain.
@@ -1026,6 +1040,13 @@ LUT between machines can affect appearance. The unfiltered layers stay intact.
 - Procedural bump mapping evaluates the center and both tangent offsets
   together. At each octave, points in the same noise cell share corner
   hashes. Their gradients and interpolation weights remain independent.
+  CPU and Web path tracing use the hit triangle to orient the footprint,
+  apply the height gradient in the smooth tangent plane and retain the
+  smooth coat normal. Weak bumps preserve a smooth share of diffuse
+  reflection near grazing angles. The Cycles transport settings keep
+  directional masking. Old CPU region caches with procedural bumps
+  require a fresh full render. See the
+  [material study](benchmarks/2026-12-28/cpu-detail/README.md).
 - Lighting edits can reuse the last world map in a process. Brightness
   and fractional HDR rotation act on source coordinates. Re-registering
   a world invalidates the old source while live renders keep their own
@@ -1125,6 +1146,13 @@ workflow through `Scene.createPreview`. For external meshes, each
 `createTracer()` view keeps separate images and world maps. Its geometry,
 wide traversal tree and contact data survive lighting and texture updates.
 This per-view snapshot is independent of the native still cache.
+
+For a fixed sample count on an entire script,
+[`createPreviewPool`](../npm/README.md#render-a-frame-in-parallel) or
+`renderPreviewParallel` takes care of the row schedule and final filter.
+Each worker owns a scene. Only the collector needs a full film.
+Worker startup can dominate very small previews. Reuse a pool across
+jobs to amortize setup and call `close()` when the viewer is done.
 
 Use `resolveSums` with the cumulative per-pixel sample count after joining
 worker bands in image order. Wait for every band before requesting A-Trous
