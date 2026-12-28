@@ -1,30 +1,48 @@
 # NVIDIA GPU backend (OptiX + CUDA)
 
-`--features cuda` adds a third path-tracer device next to the CPU (BVH4) and Metal backends: OptiX traces rays on
-the RT cores, CUDA kernels shade, and the image is denoised and display-transformed on the GPU. It renders the same
-prepared scene as the other two devices (same flattened triangles, light set, world map, Owen-scrambled Sobol
-sampler, Principled closure and AgX transform), and `tests::gpu_matches_cpu` checks it against the CPU image
-(50 dB on the Pro 6000).
+[Compare six scenes on Blackwell](https://nrf66y55xqjadgzv-pg.agentspace.page/#en/glass/compare) · [Results, image checks and repeatable commands](benchmarks/2026-12-28-nvidia/README.md)
+
+With `--features cuda`, OptiX traces rays on the RT cores and CUDA kernels shade the hits. Supported jobs
+can keep denoising, temporal filtering and the display transform on the GPU. The CPU, Metal and NVIDIA
+backends use the same scene representation and sample sequences. Agreement depends on the scene and
+filter. See [CPU parity checks](benchmarks/2026-12-28-nvidia/validation.txt) for examples.
 
 ## Build
 
-Needs the CUDA toolkit (12+; tested 13.4) and the OptiX SDK headers (9.0, e.g. `git clone --branch v9.0.0
-https://github.com/NVIDIA/optix-dev`):
+Install the CUDA toolkit (tested with 13.4) and OptiX 9.0 headers. For example, clone
+[optix-dev](https://github.com/NVIDIA/optix-dev/tree/v9.0.0) at tag `v9.0.0` into `$HOME/optix-dev`.
 
 ```bash
 export CUDA_PATH=/usr/local/cuda OPTIX_ROOT=$HOME/optix-dev
 cargo build --release -p neoblender-cli --features cuda --bin neoblender
 ```
 
-`build.rs` compiles `src/cuda/*.cu` to PTX with `nvcc` (`HB_CUDA_ARCH`, default `compute_75`, i.e. Turing and newer;
-the driver JIT-compiles for the installed GPU and caches it) and the C++ host shim with the system C++ compiler
-(MSVC on Windows). Without the toolkit or headers the feature still builds (CI does this) and the backend reports
-itself unavailable at run time. The CUDA driver and OptiX are loaded at run time (`libcuda.so.1` / `nvcuda.dll`), so
-the same binary runs on machines without an NVIDIA driver, on the CPU.
+The build compiles the OptiX programs to PTX and the CUDA kernels to fat binaries. The default
+`HB_CUDA_ARCH=compute_75` covers Turing and newer hardware. The build asks `nvcc --list-gpu-code`
+which of SM 75, 86, 89 and 120 it can compile. It includes supported targets and PTX so the driver
+can compile for other devices. An older toolkit without SM 120 can still build the other targets.
+Set `NB_CUDA_SASS=120` for a targeted Blackwell build on a supporting toolkit, or use an empty
+`NB_CUDA_SASS` to keep only PTX. The OptiX driver still compiles and caches its own programs.
+
+A build without the toolkit or headers can succeed using a stub. The NVIDIA driver and OptiX are loaded
+at run time. Check `neoblender doctor --json` and run the following smoke test on the actual card.
+It requires Python 3.10+ and no Python packages. It fails if tracing or filtering leaves OptiX.
+
+```bash
+cargo build --release --locked -p neoblender-render --features cuda --example gpu_bench
+python3 bench/nvidia_stills.py > quick.csv
+python3 bench/nvidia_stills.py --suite all --trials 3 > full.csv
+```
+
+The quick test measures glass, the turntable and the arm at 1080p with a 64 spp cap. The full run adds
+six scenes, multiple caps and a five-scene 4K subset. It measures a warm process and excludes PNG output.
+Keep the Blender path or AgX LUT consistent for comparisons. See the
+[three-build procedure](benchmarks/2026-12-28-nvidia/README.md#reproduce) to check for image drift.
 
 ## Use
 
-`--device gpu` (or `auto`, the default) picks Metal on macOS and the NVIDIA GPU elsewhere. Environment:
+Use `--device gpu` to request the GPU tracer. The default `auto` can select CPU depending on the build,
+hardware and scene. Check the actual device in the result. The following variables affect NVIDIA rendering.
 
 | Variable | Effect |
 |---|---|
@@ -32,11 +50,18 @@ the same binary runs on machines without an NVIDIA driver, on the CPU.
 | `HB_CUDA_DEVICE=<n>` | CUDA device ordinal |
 | `HB_DENOISER=optix` (default) / `oidn` / `atrous` / `none` | GPU OptiX AOV denoiser, OIDN 2.x on the CUDA device (needs its CUDA module, e.g. Blender's `lib/libOpenImageDenoise.so.2`: `HB_OIDN_LIB`, else found next to `NEOBLENDER_BLENDER`), CPU A-Trous, off |
 | `NB_ADAPTIVE=off` / `<threshold>` / `auto`, `NB_ADAPTIVE_MIN=<n>` | adaptive sampling (Cycles' criterion, `src/adaptive.rs`; on by default for denoised stills, noise threshold 0.01) |
-| `NB_WF_PATHS` / `HB_WF_MAX_PATHS` | paths per wavefront batch (default 16M, ~4.7 GB of path records) |
+| `NB_WF_PATHS` / `HB_WF_MAX_PATHS` | Target paths per launch and host-side ceiling, respectively. Both default to 16,777,216. Batches cover at least one whole frame. |
 | `HB_OIDN_PREFILTER=1` | OIDN: denoise albedo / normal first (Cycles' "accurate" prefilter) |
 | `HB_CUDA_WAVEFRONT=0` | megakernel instead of the wavefront pipeline (diagnostic) |
 | `HB_GPU_DISPLAY=0` | display transform on the CPU instead of the GPU |
 | `HB_DEBUG=1`, `HB_CUDA_DEBUG=1` | timings (also of the one-time setup: driver, context, OptiX, pipelines, denoiser); OptiX compile log, register and stack statistics |
+
+**On a memory-limited GPU**, try `NB_WF_PATHS=4194304` in a fresh process. On one RTX PRO 6000, three
+1080p scenes at 16 spp and OptiX denoising used 1,658–1,662 MiB instead of 3,874–4,128 MiB at the
+default setting. The smaller batches cost 13–15% more time. At 4K the target is smaller than a single
+frame, so the batch still includes 8,294,400 paths. The largest observed channel difference was 1/255.
+The numbers include driver, scene and filter allocations. Treat them as [sampled peaks](benchmarks/2026-12-28-nvidia/batch.csv)
+on that configuration. Scene complexity and display memory can change the required headroom.
 
 The AgX display transform uses Blender's `AgX_Base_sRGB.cube` LUT when it can find a Blender install
 (`NEOBLENDER_BLENDER`, `HB_AGX_LUT`, or the usual locations), as on the CPU.
@@ -59,14 +84,29 @@ The AgX display transform uses Blender's `AgX_Base_sRGB.cube` LUT when it can fi
 
 ## Scene features
 
-Everything the CPU tracer renders: DSL and bpy scenes, and captured three.js scenes with image maps (base /
+Supported inputs include DSL, bpy and captured three.js scenes with image maps (base /
 roughness / metalness / emission / AO / normal / alpha, cutout and blend), camera background colour or image,
 source-light replay (ambient, camera-only emission, direct-only rough surfaces), depth fog and physical `thickness`.
 The capture features run in one extended kernel variant so the DSL kernels keep their register budget. The first
 render that needs a new OptiX pipeline variant compiles it once (about 0.25 s, plus about 1.3 s for the guide pass of
-scenes with glass or mirrors); OptiX caches the result on disk. The CUDA kernels ship as machine code.
+scenes with glass or mirrors); OptiX caches the result on disk. The CUDA kernels include machine code for the available build targets.
 
-## Performance notes
+Local volumes and additional volume bounces require another backend. Unsupported visibility settings
+also fail the CUDA check. For moving emissive meshes the resident animation session now refreshes
+the light sampling tables and the reverse mapping on each relevant pose. In benchmark mode use
+`BENCH_REQUIRE_GPU=1` to reject CPU fallback and independent GPU frames. Check `optix_frames`
+against `frames` for NVIDIA runs.
+
+## Buffer usage
+
+At full capacity, opaque guided paths with no volume use 200 bytes each, about 3.125 GiB for path
+records alone. The shadow queue needs a second slot only with volumes. Only alpha paths store
+extra origin and skip information. The hit queue follows compacted path order. After final resolve
+the OptiX filter borrows retired wavefront allocations for the input, output and scratch images.
+Accumulation, history and persistent filter state remain separate. `HB_WF_STATS=1` reports capacity
+and bounce counts and introduces synchronization, so turn it off for timing.
+
+## Earlier profiling notes
 
 - Avoid partial stores into the path records: on the RTX PRO 6000 (ECC on) a 12-byte store into a 16-byte AOV
   record made the first bounces of the shading kernel up to 50% slower. Write whole 16-byte lanes.
@@ -101,10 +141,12 @@ x86_64-pc-windows-msvc` of the CLI and renderer with the feature, and the host s
 
 ## Benchmark against Cycles
 
-`bench/nvidia_vs_cycles.py` renders every scene with NeoBlender (`gpu_bench` example, in-process) and with Cycles on
-the same GPU (OptiX device, OptiX and OIDN GPU denoisers, adaptive sampling, persistent data; `bench/cycles_gpu_bench.py`
-inside one Blender process), against 16384-spp references from both renderers, and reports the time each needs for
-the same PSNR, plus contact sheets. Animations go through the incremental animation renderer (scene resident on the GPU,
-refits) and Cycles' per-frame renders. Stages `nb_adapt` / `cyc_adapt` sweep adaptive sampling on both renderers, and
-the report's quality tiers give, for NeoBlender's own-reference PSNR at 4 / 16 / 128 fixed samples, the fastest
-configuration of each renderer reaching it (plus a count of outlier pixels, to catch left-over fireflies).
+The [Blackwell test protocol](benchmarks/2026-12-28-nvidia/README.md#reproduce) runs
+[`bench/nvidia_vs_cycles.py`](../bench/nvidia_vs_cycles.py) on exported Blender scenes and native scripts.
+The `png` stage compares direct wall times through file output with a common, unfiltered Cycles
+reference. It reports each matching sample cap and the fastest measured NeoBlender render meeting
+both the target PSNR and SSIM. A blank result means no cap passed. Both renderers use a single
+visible GPU. GPU OIDN requires its CUDA runtime.
+
+The older `report` stage uses interpolated PSNR curves and estimates Cycles render time by subtracting
+a second PNG write. Its ratios are separate from the direct measurements above.
