@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Verified scene edits and asset delivery
 
+- A `plane` that was moved now animates about its own bottom-center, like every other part. `to_pos`, `to_rot` and `to_scale` used to work from the world origin, so a plane at x=2 sent to x=2 ended at x=4.
 - Guard explicit output paths against input and artifact collisions in the native and Node CLIs. The JSON error code is `OUTPUT_CONFLICT`.
 - Reuse mesh observations and unchanged snapshot data across scene edits. List and drop individual named snapshots. Failed edits restore geometry and camera settings.
 - Keep material coordinates and anisotropy through GLB round trips. [Bake procedural maps](docs/AGENT_DELIVERY.md#bake-textures-for-other-viewers) for other viewers. Preserve animation timing, initial joint transforms, IK poses and joint limits.

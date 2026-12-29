@@ -131,3 +131,21 @@ other=cube(1)|ground()|parent("absent")"#,
     assert!(usd.contains("def Xform \"other\""));
     assert!(usd.contains("def Xform \"leaf\""));
 }
+
+#[test]
+fn moved_planes_animate_about_their_own_pivot_like_any_other_part() {
+    let world = |part: &str, anim: &str| {
+        let mut s = SceneSession::new();
+        s.eval_script(&format!("a = {part} | move(2,0,1)\nanim(a, 0..10, {anim})\n"), true)
+            .unwrap();
+        evaluate_frame(&s.scene, 10.).object_aabb["a"]
+    };
+    for anim in ["to_pos=(2,0,0.5)", "to_rot=(0,0,180)", "to_scale=0.5"] {
+        let plane = world("plane(1,1)", anim);
+        // The same slab as a box: its top is at z=0 before the move, as the plane's is.
+        let slab = world("box(1,1,0.02) | move(0,0,-0.01)", anim);
+        assert!((plane.min - slab.min).length() < 1e-9, "{anim}: {plane:?} {slab:?}");
+        assert!((plane.max - slab.max).length() < 1e-9, "{anim}: {plane:?} {slab:?}");
+        assert!((plane.center().x - 2.).abs() < 1e-9, "{anim}: {plane:?}");
+    }
+}

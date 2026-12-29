@@ -32,8 +32,6 @@ pub struct MeshPart {
     pub rig_attach: Option<RigAttachment>,
     pub collection: String,
     pub tags: Vec<String>,
-    /// Keep world-origin coordinates without re-centering pivot (for rig-bound parts or explicit pivots).
-    pub keep_origin: bool,
     /// Multi-material asset (e.g. a glTF with several (mesh, material) parts): `(name, material id)` per part
     /// and the part of every triangle of `mesh`. Registration makes one object per part: the first is the
     /// named object, the others its children `<name>_<part>`. Empty for an ordinary single-material mesh.
@@ -71,7 +69,6 @@ impl MeshPart {
             rig_attach: None,
             collection: "Scene".to_string(),
             tags: Vec::new(),
-            keep_origin: false,
             parts: Vec::new(),
             tri_part: Vec::new(),
             support: None,
@@ -1719,7 +1716,8 @@ impl SceneSession {
     fn register_mesh_object(&mut self, name: &str, mut part: MeshPart) {
         let gone = self.begin_replacement(name);
         let mut mesh = std::mem::take(&mut part.mesh);
-        let translation = if part.keep_origin || part.rig_attach.is_some() {
+        let translation = if part.rig_attach.is_some() {
+            // Bind-pose coordinates are the rig's, so rig-bound parts keep them.
             [0.0, 0.0, 0.0]
         } else {
             // Pivot at bottom-center so turntable/scale animations behave naturally!
@@ -1936,7 +1934,6 @@ impl SceneSession {
                     rig_attach: obj.rig_attach.clone(),
                     collection: obj.collection.clone(),
                     tags: obj.tags.clone(),
-                    keep_origin: false,
                     parts,
                     tri_part,
                     support: self.supports.get(&id).cloned(),
@@ -2645,7 +2642,6 @@ impl SceneSession {
                 let t = a.f64_or(2, "thickness", 0.02)?;
                 let mut part = MeshPart::from_mesh(make_plane(w, d, t));
                 part.tags.push("floor".into());
-                part.keep_origin = true;
                 Ok(Value::Mesh(part))
             }
             "extrude" => {
@@ -3677,7 +3673,6 @@ impl SceneSession {
                     (spec, None)
                 };
                 part.rig_attach = Some(RigAttachment { rig_id, bone_name });
-                part.keep_origin = true;
             }
             "skin" => {
                 let rig_id = a.str_or(0, "rig", "")?;
@@ -3685,7 +3680,6 @@ impl SceneSession {
                     rig_id,
                     bone_name: None,
                 });
-                part.keep_origin = true;
             }
             "parent" => {
                 let pid = a.str_or(0, "target", "")?;
